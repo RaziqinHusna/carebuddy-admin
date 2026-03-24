@@ -9,6 +9,7 @@ export async function GET(request: Request) {
 
     const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
     
+    // Make sure your table is exactly named 'student' in Supabase
     const { data: students, error } = await supabaseAdmin
       .from('student')
       .select('*')
@@ -25,19 +26,29 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const formData = await request.formData();
+    
+    // Catching all the NEW variables from the frontend
     const classId = formData.get('classId') as string;
-    const name = formData.get('name') as string;
+    const full_name = formData.get('full_name') as string;
     const mykid_number = formData.get('mykid_number') as string;
-    const parent_name = formData.get('parent_name') as string;
-    const parent_contact = formData.get('parent_contact') as string;
-    const allergies = formData.get('allergies') as string;
+    const parent1_name = formData.get('parent1_name') as string;
+    const parent1_phone = formData.get('parent1_phone') as string;
+    const parent1_email = formData.get('parent1_email') as string;
+    const parent2_name = formData.get('parent2_name') as string;
+    const parent2_phone = formData.get('parent2_phone') as string;
+    const parent2_email = formData.get('parent2_email') as string;
+    const health_issue = formData.get('health_issue') as string;
     const file = formData.get('file') as File | null;
 
-    if (!classId || !name) throw new Error("Missing required fields.");
+    // THE FIX: Updated validation to look for the new variable names
+    if (!classId || !full_name || !parent1_name || !parent1_phone) {
+      throw new Error("Missing required fields.");
+    }
 
     const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
     let avatarUrl = '';
 
+    // Image Upload Logic (Kept exactly from your snippet)
     if (file) {
       const fileExt = file.name.split('.').pop();
       const fileName = `student-${classId}-${Date.now()}.${fileExt}`;
@@ -48,14 +59,19 @@ export async function POST(request: Request) {
       avatarUrl = publicUrl;
     }
 
+    // Insert into the 'student' table
     const { data, error } = await supabaseAdmin.from('student').insert([
       { 
-        name, 
-        mykid_number, 
-        parent_name, 
-        parent_contact, 
-        allergies, 
         class_id: classId, 
+        full_name, 
+        mykid_number, 
+        parent1_name, 
+        parent1_phone, 
+        parent1_email,
+        parent2_name: parent2_name || null,
+        parent2_phone: parent2_phone || null,
+        parent2_email: parent2_email || null,
+        health_issue, 
         image_url: avatarUrl 
       }
     ]).select();
@@ -64,6 +80,46 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, student: data[0] });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+}
+
+// THE NEW PUT ROUTE: Handles saving the data when the admin modifies a student
+export async function PUT(request: Request) {
+  try {
+    const body = await request.json();
+    
+    const { 
+      id, full_name, mykid_number, 
+      parent1_name, parent1_phone, parent1_email, 
+      parent2_name, parent2_phone, parent2_email, 
+      health_issue 
+    } = body;
+
+    if (!id || !full_name || !parent1_name) throw new Error("Missing required fields.");
+
+    const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+
+    const { data, error } = await supabaseAdmin
+      .from('student')
+      .update({
+        full_name,
+        mykid_number,
+        parent1_name,
+        parent1_phone,
+        parent1_email,
+        parent2_name: parent2_name || null,
+        parent2_phone: parent2_phone || null,
+        parent2_email: parent2_email || null,
+        health_issue
+      })
+      .eq('id', id)
+      .select();
+
+    if (error) throw error;
+    return NextResponse.json({ success: true, student: data[0] });
+
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
 

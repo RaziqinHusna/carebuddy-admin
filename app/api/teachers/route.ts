@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     if (error) throw error;
 
     const kindergartenTeachers = users.filter(
-      user => user.user_metadata?.kindergarten_id === adminId
+      user => user.user_metadata?.kindergarten_id === adminId || user.user_metadata?.admin_id === adminId
     );
 
     const teachersList = kindergartenTeachers.map(user => {
@@ -41,9 +41,9 @@ export async function GET(request: Request) {
       return {
         id: user.id,
         email: user.email,
-        // THE FIX: Grab the new metadata and send it to the frontend!
         name: user.user_metadata?.full_name || '',
         staffId: user.user_metadata?.staff_id || '',
+        phone: user.user_metadata?.phone || '', // <-- ADDED: Now pulls the phone number to the frontend
         avatarUrl: user.user_metadata?.avatar_url || '',
         status: currentStatus,
         joinedAt: new Date(user.created_at).toLocaleDateString(),
@@ -52,6 +52,39 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ teachers: teachersList });
     
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+// THE NEW FIX: Added the PUT route to handle saving modified teacher data
+export async function PUT(request: Request) {
+  try {
+    const body = await request.json();
+    const { id, name, staffId, phone } = body;
+
+    if (!id) throw new Error("Missing Teacher ID");
+
+    const supabaseAdmin = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    );
+
+    // Update the specific user's metadata in Supabase
+    // Note: I mapped 'name' to 'full_name' and 'staffId' to 'staff_id' 
+    // to perfectly match how your GET request reads them!
+    const { data, error } = await supabaseAdmin.auth.admin.updateUserById(id, {
+      user_metadata: { 
+        full_name: name,
+        staff_id: staffId, 
+        phone: phone 
+      }
+    });
+
+    if (error) throw error;
+
+    return NextResponse.json({ success: true });
+
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }

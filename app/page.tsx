@@ -11,7 +11,7 @@ export default function LoginPage() {
   const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false); // Controls the eye icon
+  const [showPassword, setShowPassword] = useState(false); 
   
   const [view, setView] = useState<'login' | 'update-password' | 'success'>('login');
   const router = useRouter();
@@ -48,9 +48,16 @@ export default function LoginPage() {
       return; 
     }
 
-    // THE FIX: Drop an access cookie so the middleware lets us pass!
-    document.cookie = "sb-auth=true; path=/; max-age=86400";
+    // --- THE FIX: The Web Dashboard Bouncer ---
+    if (data.user?.user_metadata?.role === 'teacher') {
+      await supabase.auth.signOut(); // Kick them out immediately
+      setError("Access Denied: Teachers must use the CareBuddy mobile app.");
+      setLoading(false);
+      return;
+    }
+    // ------------------------------------------
 
+    document.cookie = "sb-auth=true; path=/; max-age=86400";
     router.push('/dashboard');
   };
 
@@ -73,12 +80,10 @@ export default function LoginPage() {
   };
 
   return (
-    // OUTER DOLL: Strictly enforces the screen size and the p-8 padding gap
     <div className="h-[100dvh] w-full bg-tertiary p-6 md:p-12 flex items-center justify-center overflow-hidden font-sans box-border">
       
-      {/* INNER DOLL: Holds the content but is forbidden from crossing the padding */}
       <div className="w-full max-w-md max-h-full flex flex-col justify-center">
-      {/* LOGO HEADER (Outside the box) */}
+      
       <div className="w-full max-w-md flex flex-col items-center mb-4 shrink-0">
         <img 
           src="/logo.png" 
@@ -94,22 +99,19 @@ export default function LoginPage() {
         </p>
       </div>
 
-      {/* MAIN CONTENT CARD */}
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="w-full max-w-md bg-white p-6 md:p-8 shadow-xl rounded-2xl border border-primary/5 flex flex-col shrink max-h-full overflow-y-auto custom-scrollbar">
           
           {error && (
-            <div className="mb-6 p-3 text-sm bg-red-50 text-secondary rounded-md border border-secondary/20 text-center font-medium">
+            <div className="mb-6 p-3 text-sm bg-red-50 text-secondary rounded-md border border-secondary/20 text-center font-bold shadow-sm">
               {error}
             </div>
           )}
 
-          {/* VIEW 1: STANDARD ADMIN LOGIN */}
           {view === 'login' && (
             <>
               
               <form className="space-y-4" onSubmit={handleLogin}>
-                {/* Email Field */}
                 <div>
                   <label htmlFor="email" className="block text-sm font-semibold text-primary mb-1">
                     Email Address
@@ -122,7 +124,6 @@ export default function LoginPage() {
                   />
                 </div>
 
-                {/* Password Field with Eye Icon */}
                 <div>
                   <label htmlFor="password" className="block text-sm font-semibold text-primary mb-1">
                     Password
@@ -141,7 +142,6 @@ export default function LoginPage() {
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute inset-y-0 right-0 pr-3 flex items-center text-primary/50 hover:text-primary transition-colors"
                     >
-                      {/* SVG Eye Icon */}
                       {showPassword ? (
                         <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
@@ -156,7 +156,6 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                {/* Remember Me & Forgot Password */}
                 <div className="flex items-center justify-between mt-4">
                   
                   <div className="text-sm">
@@ -166,7 +165,6 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                {/* Submit Button */}
                 <button
                   type="submit" disabled={loading}
                   className="w-full flex justify-center py-2 px-3 border border-transparent rounded-lg shadow-md text-base font-bold text-white bg-secondary hover:bg-secondary/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-secondary disabled:opacity-70 transition-all mt-4"
@@ -175,7 +173,6 @@ export default function LoginPage() {
                 </button>
               </form>
               
-              {/* Registration Link at Bottom */}
               <div className="mt-5 text-center border-t border-primary/10 pt-6">
                 <p className="text-sm font-medium text-primary/80">
                   Get Started With CareBuddy{' '}
@@ -187,8 +184,7 @@ export default function LoginPage() {
             </>
           )}
 
-          {/* VIEW 2: TEACHER SET PASSWORD SCREEN */}
-          {view === 'update-password' && (
+         {view === 'update-password' && (
             <form className="space-y-6" onSubmit={handleUpdatePassword}>
               <div className="text-center mb-6">
                 <h3 className="text-xl font-bold text-primary">Welcome Teacher!</h3>
@@ -199,11 +195,31 @@ export default function LoginPage() {
                 <label htmlFor="new-password" className="block text-sm font-semibold text-primary mb-1">New Password</label>
                 <div className="relative">
                   <input
-                    id="new-password" type={showPassword ? "text" : "password"} required minLength={6} value={newPassword}
+                    id="new-password" 
+                    type={showPassword ? "text" : "password"} 
+                    required minLength={6} value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="appearance-none block w-full px-4 py-3 border border-primary/30 rounded-lg shadow-sm text-primary placeholder-primary/40 focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent sm:text-sm transition-all pr-12"
                     placeholder="Minimum 6 characters"
                   />
+                  {/* --- NEW EYE ICON BUTTON ADDED HERE --- */}
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-primary/50 hover:text-primary transition-colors"
+                  >
+                    {showPassword ? (
+                      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                      </svg>
+                    ) : (
+                      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                      </svg>
+                    )}
+                  </button>
+                  {/* -------------------------------------- */}
                 </div>
               </div>
 
@@ -216,7 +232,6 @@ export default function LoginPage() {
             </form>
           )}
 
-          {/* VIEW 3: THE MOBILE APP HANDOFF (SUCCESS) */}
           {view === 'success' && (
             <div className="text-center py-4 space-y-4">
               <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-secondary/10 mb-6">

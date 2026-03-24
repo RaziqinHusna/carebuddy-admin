@@ -28,6 +28,7 @@ export async function POST(request: Request) {
     const adminId = formData.get('adminId') as string;
     const name = formData.get('name') as string;
     const description = formData.get('description') as string;
+    const assignedTeacher = formData.get('assignedTeacher') as string;
     const file = formData.get('file') as File | null;
 
     if (!adminId || !name) throw new Error("Missing required fields.");
@@ -46,7 +47,13 @@ export async function POST(request: Request) {
     }
 
     const { data, error } = await supabaseAdmin.from('class').insert([
-      { name, description, kindergarten_id: adminId, image_url: avatarUrl }
+      { 
+        name, 
+        description, 
+        kindergarten_id: adminId, 
+        image_url: avatarUrl, 
+        assigned_teacher: assignedTeacher || null 
+      }
     ]).select();
 
     if (error) throw error;
@@ -55,6 +62,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 }
+
+// --- THE MISSING PUT ROUTE ADDED HERE ---
+export async function PUT(request: Request) {
+  try {
+    const body = await request.json();
+    
+    // Extract the variables sent from the frontend payload
+    const { id, name, description, assigned_teacher } = body;
+
+    if (!id || !name) throw new Error("Missing Class ID or Name.");
+
+    const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+
+    // Update the 'class' table
+    const { data, error } = await supabaseAdmin
+      .from('class')
+      .update({
+        name: name,
+        description: description,
+        assigned_teacher: assigned_teacher || null // Saves as NULL if no teacher is selected
+      })
+      .eq('id', id)
+      .select();
+
+    if (error) throw error;
+    return NextResponse.json({ success: true, class: data[0] });
+
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+// ----------------------------------------
 
 export async function DELETE(request: Request) {
   try {

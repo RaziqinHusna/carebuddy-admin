@@ -12,6 +12,7 @@ export async function POST(request: Request) {
     const name = formData.get('name') as string;
     const staffId = formData.get('staffId') as string;
     const file = formData.get('file') as File | null;
+    const phone = formData.get('phone') as string; 
 
     if (!email || !adminId) {
       throw new Error("Missing email or adminId in request.");
@@ -59,7 +60,8 @@ export async function POST(request: Request) {
         role: 'teacher',
         full_name: name,
         staff_id: staffId,
-        avatar_url: avatarUrl // Saving the image link!
+        avatar_url: avatarUrl,
+        phone: phone,
       }
     });
 
