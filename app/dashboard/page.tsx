@@ -1,6 +1,6 @@
 'use client';
 
-import { supabase } from '../utils/supabase'; // Adjust path if necessary
+import { supabase } from '../utils/supabase'; 
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { 
@@ -26,6 +26,10 @@ export default function DashboardPage() {
   // Chart Data States
   const [todayAttendanceData, setTodayAttendanceData] = useState<any[]>([]);
   const [weeklyTrendData, setWeeklyTrendData] = useState<any[]>([]);
+  
+  // NEW: Dynamic States for Monthly & Yearly Data
+  const [monthlyData, setMonthlyData] = useState<any[]>([]);
+  const [yearlyData, setYearlyData] = useState<any[]>([]);
 
   // Theme Colors matching CareBuddy mobile app
   const COLORS = ['#2E7D32', '#d1544e']; // Green (Present), Red (Absent)
@@ -46,6 +50,12 @@ export default function DashboardPage() {
       const sunday = new Date(now);
       sunday.setDate(now.getDate() - now.getDay());
       const localStartOfWeek = new Date(sunday.getTime() - offset).toISOString().split('T')[0];
+
+      // Dynamic dates for Monthly and Yearly queries
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth();
+      const firstDayOfMonth = new Date(currentYear, currentMonth, 1).toISOString();
+      const firstDayOfYear = new Date(currentYear, 0, 1).toISOString().split('T')[0];
 
       // 1. Fetch Total Students
       const { count: studentCount } = await supabase
@@ -73,7 +83,6 @@ export default function DashboardPage() {
       const totalAbsent = total - totalPresent;
       setAbsentToday(totalAbsent);
 
-      // Set Data for Today's Pie Chart
       setTodayAttendanceData([
         { name: 'Present/Late', value: totalPresent },
         { name: 'Absent', value: totalAbsent }
@@ -90,7 +99,6 @@ export default function DashboardPage() {
       let fluCount = 0;
       const uniqueChecks = new Set();
 
-      // Setup array for Weekly Bar Chart (Sun-Sat)
       const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       const weeklyTrend = weekDays.map(day => ({ name: day, HFMD: 0, 'Head Lice': 0, Flu: 0 }));
 
@@ -100,7 +108,6 @@ export default function DashboardPage() {
           const resultStr = record.result.toLowerCase();
           
           if (resultStr.includes('high risk') || resultStr.includes('monitor') || resultStr.includes('anomaly')) {
-            // Get day of week for the chart
             const recordDate = new Date(record.created_at);
             const dayIndex = recordDate.getDay();
 
@@ -129,6 +136,71 @@ export default function DashboardPage() {
         { disease: 'Flu', count: fluCount },
       ]);
 
+      // 4. Fetch & Calculate Monthly Cases (Current Month)
+      const { data: monthlyHealthData } = await supabase
+        .from('health_records')
+        .select('created_at, result')
+        .gte('created_at', firstDayOfMonth);
+
+      // Initialize 4 weeks (Weeks 1 to 4) + Week 5 if necessary
+      const monthWeeks = [
+        { name: 'Week 1', Cases: 0 },
+        { name: 'Week 2', Cases: 0 },
+        { name: 'Week 3', Cases: 0 },
+        { name: 'Week 4', Cases: 0 },
+        { name: 'Week 5', Cases: 0 }
+      ];
+
+      if (monthlyHealthData) {
+        monthlyHealthData.forEach(record => {
+          const resultStr = record.result.toLowerCase();
+          // Check if it's a positive case
+          if (resultStr.includes('high risk') || resultStr.includes('monitor') || resultStr.includes('anomaly')) {
+            const dayOfMonth = new Date(record.created_at).getDate();
+            // Calculate which week of the month this day falls into (0-indexed)
+            const weekIndex = Math.floor((dayOfMonth - 1) / 7);
+            if (weekIndex < 5) {
+              monthWeeks[weekIndex].Cases++;
+            }
+          }
+        });
+      }
+      
+      // Remove Week 5 if it has no cases to keep the UI clean
+      const filteredMonthWeeks = monthWeeks[4].Cases === 0 ? monthWeeks.slice(0, 4) : monthWeeks;
+      setMonthlyData(filteredMonthWeeks);
+
+      // 5. Fetch & Calculate Yearly Attendance Trend
+      const { data: yearlyAttData } = await supabase
+        .from('attendance')
+        .select('date, status')
+        .gte('date', firstDayOfYear);
+
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const yearlyStats = monthNames.map(month => ({ month, total: 0, present: 0, Rate: 0 }));
+
+      if (yearlyAttData) {
+        yearlyAttData.forEach(record => {
+          const monthIndex = new Date(record.date).getMonth();
+          yearlyStats[monthIndex].total++;
+          if (record.status === 'Present' || record.status === 'Late') {
+            yearlyStats[monthIndex].present++;
+          }
+        });
+      }
+
+      // Calculate percentage rates
+      const formattedYearlyData = yearlyStats.map(stat => {
+        const rate = stat.total > 0 ? Math.round((stat.present / stat.total) * 100) : null; 
+        return { 
+          month: stat.month, 
+          // If a month hasn't happened yet (0 total), return null so the line chart stops drawing
+          Rate: rate 
+        };
+      }).filter(stat => stat.Rate !== null || stat.month === monthNames[currentMonth]); // Keep data up to current month
+
+      setYearlyData(formattedYearlyData);
+
     } catch (error) {
       console.error("Error fetching dashboard data:", error);
     } finally {
@@ -141,19 +213,6 @@ export default function DashboardPage() {
   const topDisease = sortedCases[0];
   const hasOutbreak = topDisease && topDisease.count >= 3;
   const totalPossibleChecks = totalStudents * 3;
-
-  // --- MOCK LONG-TERM DATA (For UI completeness during demo) ---
-  const mockMonthlyData = [
-    { name: 'Week 1', Attendance: 95, Cases: 2 },
-    { name: 'Week 2', Attendance: 92, Cases: 5 },
-    { name: 'Week 3', Attendance: 88, Cases: 12 }, // Outbreak week
-    { name: 'Week 4', Attendance: 96, Cases: 1 },
-  ];
-
-  const mockYearlyData = [
-    { month: 'Jan', Rate: 96 }, { month: 'Feb', Rate: 95 }, { month: 'Mar', Rate: 91 },
-    { month: 'Apr', Rate: 97 }, { month: 'May', Rate: 94 }, { month: 'Jun', Rate: 98 },
-  ];
 
   return (
     <>
@@ -291,37 +350,44 @@ export default function DashboardPage() {
       {/* --- BOTTOM ROW: LONG-TERM TREND CHARTS --- */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         
-        {/* Monthly Chart (Composed Bar/Line) */}
+        {/* Dynamic Monthly Chart */}
         <div className="bg-white p-6 rounded-xl shadow-sm border border-primary/10 h-80 flex flex-col">
-          <h3 className="text-lg font-bold text-primary mb-4">Monthly Overview (Mock)</h3>
+          <h3 className="text-lg font-bold text-primary mb-4">Monthly Case Overview</h3>
           <div className="flex-1 w-full h-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={mockMonthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
-                <YAxis yAxisId="left" allowDecimals={false} axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
-                <YAxis yAxisId="right" orientation="right" axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} domain={[0, 100]} />
-                <Tooltip cursor={{fill: '#f5f5f5'}} />
-                <Legend wrapperStyle={{fontSize: '12px'}}/>
-                <Bar yAxisId="left" dataKey="Cases" fill={DISEASE_COLORS['HFMD']} radius={[4, 4, 0, 0]} barSize={30} />
-              </BarChart>
-            </ResponsiveContainer>
+            {!loading ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={monthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
+                  <YAxis yAxisId="left" allowDecimals={false} axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
+                  <Tooltip cursor={{fill: '#f5f5f5'}} />
+                  <Legend wrapperStyle={{fontSize: '12px'}}/>
+                  <Bar yAxisId="left" dataKey="Cases" fill={DISEASE_COLORS['HFMD']} radius={[4, 4, 0, 0]} barSize={30} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex items-center justify-center h-full text-primary/40 font-bold">Loading...</div>
+            )}
           </div>
         </div>
 
-        {/* Yearly Chart (Line) */}
+        {/* Dynamic Yearly Chart */}
         <div className="bg-white p-6 rounded-xl shadow-sm border border-primary/10 h-80 flex flex-col">
-          <h3 className="text-lg font-bold text-primary mb-4">Yearly Attendance Trend (Mock)</h3>
+          <h3 className="text-lg font-bold text-primary mb-4">Yearly Attendance Trend</h3>
           <div className="flex-1 w-full h-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={mockYearlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
-                <YAxis axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} domain={['dataMin - 5', 100]} />
-                <Tooltip />
-                <Line type="monotone" dataKey="Rate" stroke="#2E7D32" strokeWidth={3} dot={{r: 4, strokeWidth: 2}} activeDot={{r: 6}} />
-              </LineChart>
-            </ResponsiveContainer>
+            {!loading ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={yearlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
+                  <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
+                  <YAxis axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} domain={[0, 100]} />
+                  <Tooltip formatter={(value) => [`${value}%`, 'Attendance Rate']} />
+                  <Line type="monotone" connectNulls dataKey="Rate" stroke="#2E7D32" strokeWidth={3} dot={{r: 4, strokeWidth: 2}} activeDot={{r: 6}} />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex items-center justify-center h-full text-primary/40 font-bold">Loading...</div>
+            )}
           </div>
         </div>
       </div>
