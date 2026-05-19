@@ -4,51 +4,47 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '../utils/supabase';
+import { NotificationProvider, useNotifications } from './context/NotificationContext';
 
-export default function DashboardLayout({
-  children, // This represents whatever page the user is currently looking at!
-}: {
-  children: React.ReactNode;
-}) {
+function LayoutCanvasContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  
-  // 1. State to hold the kindergarten name
   const [kindergartenName, setKindergartenName] = useState<string>('Admin');
+  
+  // Consume the real-time unread tracker
+  const { hasUnread } = useNotifications();
 
-  // 2. Fetch the user's metadata when the dashboard loads
   useEffect(() => {
     const fetchUserData = async () => {
-      const { data: { user }, error } = await supabase.auth.getUser();
-      
+      const { data: { user } } = await supabase.auth.getUser();
       if (user?.user_metadata?.kindergarten_name) {
         setKindergartenName(user.user_metadata.kindergarten_name);
       }
     };
-
     fetchUserData();
   }, []);
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
-    // THE FIX: Destroy the access cookie
     document.cookie = "sb-auth=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
     router.push('/');
   };
 
+  // Determine if the red dot should show (Hide it instantly if the user is currently on the page)
+  const showRedDot = hasUnread && pathname !== '/dashboard/notification';
+
   return (
-    <div className="min-h-screen bg-tertiary font-sans flex">
+    <div className="h-screen w-screen bg-tertiary font-sans flex overflow-hidden select-none">
       
-      {/* 1. THE BULLETPROOF SIDEBAR */}
-      <div className="fixed top-0 left-0 h-screen w-64 bg-white shadow-xl hidden md:flex flex-col border-r border-primary/10 z-50">
+      {/* FIXED SIDEBAR DESKTOP CONTAINER */}
+      <div className="h-full w-64 bg-white shadow-xl hidden md:flex flex-col border-r border-primary/10 shrink-0 z-50">
         
-        {/* Adjusted header to stack logo and welcome text */}
         <div className="p-6 border-b border-gray-200 flex flex-col shrink-0">
           <div className="flex items-center gap-1">          
             <img 
               src="/logo.png" 
               alt="CareBuddy Bear" 
-              className="w-8 h-8 object-contain mb-2 center mr-1"
+              className="w-8 h-8 object-contain mb-2 mr-1"
             />
             <h1 className="text-2xl font-extrabold tracking-tight leading-none pb-2">
               <span className="text-primary">Care</span>
@@ -56,19 +52,14 @@ export default function DashboardLayout({
             </h1>
           </div>
           
-          {/* THE NEW WELCOME MESSAGE */}
           <div className="mt-1">
-            <p 
-              className="text-sm font-semibold text-primary/70 truncate" 
-              title={kindergartenName} /* Shows full name on hover if it gets cut off */
-            >
+            <p className="text-sm font-semibold text-primary/70 truncate" title={kindergartenName}>
               Welcome, {kindergartenName}
             </p>
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-2">
-          
+        <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
           <Link 
             href="/dashboard" 
             className={`block p-3 rounded-md font-medium transition-colors ${
@@ -102,12 +93,26 @@ export default function DashboardLayout({
             Class Management
           </Link>
 
+          {/* SIDEBAR NAVIGATION NOTIFICATION ITEM LINK */}
+          <Link 
+            href="/dashboard/notification" 
+            className={`flex items-center justify-between p-3 rounded-md font-medium transition-colors ${
+              pathname.includes('/dashboard/notification') 
+                ? 'bg-[#ffe6e5] text-secondary' 
+                : 'text-primary hover:bg-gray-50 hover:text-gray-900'
+            }`}
+          >
+            <span>Notification</span>
+            {showRedDot && (
+              <span 
+                className="h-2 w-2 rounded-full bg-secondary animate-pulse shadow-sm border border-white shrink-0 ml-2" 
+                title="New admin alerts waiting verification"
+              />
+            )}
+          </Link>
         </nav>
         
-        {/* BOTTOM SIDEBAR ACTIONS */}
         <div className="p-4 border-t border-gray-200 space-y-2 shrink-0">
-          
-          {/* THE NEW SETTINGS BUTTON */}
           <Link 
             href="/dashboard/settings" 
             className={`block w-full text-left p-3 rounded-md font-medium transition-colors ${
@@ -128,12 +133,19 @@ export default function DashboardLayout({
         </div>
       </div>
 
-      {/* MAIN CONTENT AREA */}
-      <div className="flex-1 p-8 md:ml-64">
-        {/* Next.js automatically injects page.tsx right here! */}
+      {/* CORE DISPLAY WINDOW CANVAS */}
+      <div className="flex-1 h-full flex flex-col p-6 min-w-0 overflow-hidden relative">
         {children} 
       </div>
       
     </div>
+  );
+}
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <NotificationProvider>
+      <LayoutCanvasContent>{children}</LayoutCanvasContent>
+    </NotificationProvider>
   );
 }

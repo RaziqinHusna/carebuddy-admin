@@ -3,15 +3,22 @@
 import { supabase } from '../utils/supabase'; 
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
-import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
-  LineChart, Line, PieChart, Pie, Cell 
-} from 'recharts';
+import WeeklyCharts from './components/WeeklyCharts';
+import HistoricalCharts from './components/HistoricalCharts';
+
+interface OutbreakItem {
+  className: string;
+  disease: string;
+  count: number;
+}
 
 export default function DashboardPage() {
   const router = useRouter();
 
-  // --- STATE VARIABLES ---
+  // Layout Toggle State
+  const [analyticsView, setAnalyticsView] = useState<'weekly' | 'historical'>('weekly');
+
+  // --- DATA STATES ---
   const [loading, setLoading] = useState(true);
   const [totalStudents, setTotalStudents] = useState(0);
   const [absentToday, setAbsentToday] = useState(0);
@@ -23,19 +30,17 @@ export default function DashboardPage() {
     { disease: 'Flu', count: 0 },
   ]);
 
-  // Chart Data States
+  // Classroom Specific Outbreak State
+  const [activeOutbreaks, setActiveOutbreaks] = useState<OutbreakItem[]>([]);
+
   const [todayAttendanceData, setTodayAttendanceData] = useState<any[]>([]);
   const [weeklyTrendData, setWeeklyTrendData] = useState<any[]>([]);
-  
-  // NEW: Dynamic States for Monthly & Yearly Data
   const [monthlyData, setMonthlyData] = useState<any[]>([]);
   const [yearlyData, setYearlyData] = useState<any[]>([]);
 
-  // Theme Colors matching CareBuddy mobile app
-  const COLORS = ['#2E7D32', '#d1544e']; // Green (Present), Red (Absent)
+  const COLORS = ['#2E7D32', '#d1544e'];
   const DISEASE_COLORS = { HFMD: '#E67E22', 'Head Lice': '#5A7184', Flu: '#d1544e' };
 
-  // --- FETCH DATA ON MOUNT ---
   useEffect(() => {
     fetchDashboardData();
   }, []);
@@ -51,20 +56,19 @@ export default function DashboardPage() {
       sunday.setDate(now.getDate() - now.getDay());
       const localStartOfWeek = new Date(sunday.getTime() - offset).toISOString().split('T')[0];
 
-      // Dynamic dates for Monthly and Yearly queries
       const currentYear = now.getFullYear();
       const currentMonth = now.getMonth();
       const firstDayOfMonth = new Date(currentYear, currentMonth, 1).toISOString();
       const firstDayOfYear = new Date(currentYear, 0, 1).toISOString().split('T')[0];
 
-      // 1. Fetch Total Students
+      // 1. Total Students
       const { count: studentCount } = await supabase
         .from('student')
         .select('*', { count: 'exact', head: true });
       const total = studentCount || 0;
       setTotalStudents(total);
 
-      // 2. Fetch Today's Attendance
+      // 2. Attendance
       const { data: attendanceData } = await supabase
         .from('attendance')
         .select('status')
@@ -88,10 +92,19 @@ export default function DashboardPage() {
         { name: 'Absent', value: totalAbsent }
       ]);
 
-      // 3. Fetch Weekly Health Records
+      // 3. Weekly Health (With nested class relations for granular outbreak mapping)
       const { data: healthData } = await supabase
         .from('health_records')
-        .select('student_id, type, result, created_at')
+        .select(`
+          student_id, 
+          type, 
+          result, 
+          created_at,
+          student (
+            class_id,
+            class ( name )
+          )
+        `)
         .gte('created_at', localStartOfWeek);
 
       let hfmdCount = 0;
@@ -101,9 +114,12 @@ export default function DashboardPage() {
 
       const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       const weeklyTrend = weekDays.map(day => ({ name: day, HFMD: 0, 'Head Lice': 0, Flu: 0 }));
+      
+      // Temporary dictionary mapping: "classId_diseaseType" -> Outbreak tracking detail
+      const outbreakTracker: Record<string, OutbreakItem> = {};
 
       if (healthData) {
-        healthData.forEach(record => {
+        healthData.forEach((record: any) => {
           uniqueChecks.add(`${record.student_id}_${record.type}`);
           const resultStr = record.result.toLowerCase();
           
@@ -111,17 +127,36 @@ export default function DashboardPage() {
             const recordDate = new Date(record.created_at);
             const dayIndex = recordDate.getDay();
 
+            // Resolve friendly disease names for UI reporting consistency
+            let visualDiseaseName = record.type;
             if (record.type === 'SKIN') {
               hfmdCount++;
               weeklyTrend[dayIndex].HFMD++;
-            }
-            if (record.type === 'SCALP') {
+              visualDiseaseName = 'HFMD';
+            } else if (record.type === 'SCALP') {
               liceCount++;
               weeklyTrend[dayIndex]['Head Lice']++;
-            }
-            if (record.type === 'FLU') {
+              visualDiseaseName = 'Head Lice';
+            } else if (record.type === 'FLU') {
               fluCount++;
               weeklyTrend[dayIndex].Flu++;
+              visualDiseaseName = 'Flu';
+            }
+
+            // --- ADMIN RE-ENGINEERED OUTBREAK LOGIC MAP ---
+            const classId = record.student?.class_id;
+            const className = record.student?.class?.name || 'Unassigned Class';
+
+            if (classId) {
+              const trackingKey = `${classId}_${record.type}`;
+              if (!outbreakTracker[trackingKey]) {
+                outbreakTracker[trackingKey] = {
+                  className,
+                  disease: visualDiseaseName,
+                  count: 0
+                };
+              }
+              outbreakTracker[trackingKey].count++;
             }
           }
         });
@@ -136,13 +171,16 @@ export default function DashboardPage() {
         { disease: 'Flu', count: fluCount },
       ]);
 
-      // 4. Fetch & Calculate Monthly Cases (Current Month)
+      // Filter tracker array outputs down exclusively to rooms hitting or exceeding the 3-case margin
+      const localizedOutbreaks = Object.values(outbreakTracker).filter(item => item.count >= 3);
+      setActiveOutbreaks(localizedOutbreaks);
+
+      // 4. Monthly Health
       const { data: monthlyHealthData } = await supabase
         .from('health_records')
         .select('created_at, result')
         .gte('created_at', firstDayOfMonth);
 
-      // Initialize 4 weeks (Weeks 1 to 4) + Week 5 if necessary
       const monthWeeks = [
         { name: 'Week 1', Cases: 0 },
         { name: 'Week 2', Cases: 0 },
@@ -154,23 +192,16 @@ export default function DashboardPage() {
       if (monthlyHealthData) {
         monthlyHealthData.forEach(record => {
           const resultStr = record.result.toLowerCase();
-          // Check if it's a positive case
           if (resultStr.includes('high risk') || resultStr.includes('monitor') || resultStr.includes('anomaly')) {
             const dayOfMonth = new Date(record.created_at).getDate();
-            // Calculate which week of the month this day falls into (0-indexed)
             const weekIndex = Math.floor((dayOfMonth - 1) / 7);
-            if (weekIndex < 5) {
-              monthWeeks[weekIndex].Cases++;
-            }
+            if (weekIndex < 5) monthWeeks[weekIndex].Cases++;
           }
         });
       }
-      
-      // Remove Week 5 if it has no cases to keep the UI clean
-      const filteredMonthWeeks = monthWeeks[4].Cases === 0 ? monthWeeks.slice(0, 4) : monthWeeks;
-      setMonthlyData(filteredMonthWeeks);
+      setMonthlyData(monthWeeks[4].Cases === 0 ? monthWeeks.slice(0, 4) : monthWeeks);
 
-      // 5. Fetch & Calculate Yearly Attendance Trend
+      // 5. Yearly Attendance
       const { data: yearlyAttData } = await supabase
         .from('attendance')
         .select('date, status')
@@ -189,208 +220,221 @@ export default function DashboardPage() {
         });
       }
 
-      // Calculate percentage rates
-      const formattedYearlyData = yearlyStats.map(stat => {
-        const rate = stat.total > 0 ? Math.round((stat.present / stat.total) * 100) : null; 
-        return { 
-          month: stat.month, 
-          // If a month hasn't happened yet (0 total), return null so the line chart stops drawing
-          Rate: rate 
-        };
-      }).filter(stat => stat.Rate !== null || stat.month === monthNames[currentMonth]); // Keep data up to current month
+      const formattedYearlyData = yearlyStats.map(stat => ({
+        month: stat.month,
+        Rate: stat.total > 0 ? Math.round((stat.present / stat.total) * 100) : null
+      })).filter(stat => stat.Rate !== null || stat.month === monthNames[currentMonth]);
 
       setYearlyData(formattedYearlyData);
 
     } catch (error) {
-      console.error("Error fetching dashboard data:", error);
+      console.error("Dashboard error:", error);
     } finally {
       setLoading(false);
     }
   };
 
-  // --- OUTBREAK LOGIC ---
-  const sortedCases = [...weeklyCases].sort((a, b) => b.count - a.count);
-  const topDisease = sortedCases[0];
-  const hasOutbreak = topDisease && topDisease.count >= 3;
+  // --- HIERARCHICAL EPIDEMIOLOGICAL CALCULATIONS ---
+  const totalHfmdCases = weeklyCases.find(c => c.disease === 'HFMD')?.count || 0;
+  const totalLiceCases = weeklyCases.find(c => c.disease === 'Head Lice')?.count || 0;
+  const totalFluCases = weeklyCases.find(c => c.disease === 'Flu')?.count || 0;
+
+  // Calculate percentage-based macro attack rates
+  const hfmdAttackRate = totalStudents > 0 ? (totalHfmdCases / totalStudents) * 100 : 0;
+  const liceAttackRate = totalStudents > 0 ? (totalLiceCases / totalStudents) * 100 : 0;
+  const fluAttackRate = totalStudents > 0 ? (totalFluCases / totalStudents) * 100 : 0;
+
+  // Count active disease clusters across distinct classrooms
+  const hfmdClusters = activeOutbreaks.filter(o => o.disease === 'HFMD').length;
+  const liceClusters = activeOutbreaks.filter(o => o.disease === 'Head Lice').length;
+  const fluClusters = activeOutbreaks.filter(o => o.disease === 'Flu').length;
+
+  // Evaluation Rules for School-Wide Status (>= 2 rooms affected OR >= 10% total population infected)
+  const isSchoolWideHFMD = hfmdClusters >= 2 || hfmdAttackRate >= 10;
+  const isSchoolWideLice = liceClusters >= 2 || liceAttackRate >= 10;
+  const isSchoolWideFlu = fluClusters >= 2 || fluAttackRate >= 10;
+
+  const isSchoolWideOutbreakActive = isSchoolWideHFMD || isSchoolWideLice || isSchoolWideFlu;
+  const isLocalizedClusterActive = activeOutbreaks.length > 0;
+
   const totalPossibleChecks = totalStudents * 3;
 
   return (
-    <>
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-3xl font-bold text-primary">Kindergarten Overview</h2>
-        <div className="text-sm font-medium text-primary/60 bg-white px-4 py-2 rounded-lg border border-primary/10 shadow-sm">
-          Today: {new Date().toLocaleDateString('en-MY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+    <div className="w-full h-full flex flex-col overflow-hidden">
+      
+      {/* HEADER CONTROLS */}
+      <div className="flex justify-between items-center mb-5 shrink-0">
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight text-primary">Kindergarten Overview</h2>
+        </div>
+        
+        {/* VIEW SEGMENTED SLIDER CONTROLLER */}
+        <div className="flex items-center gap-3">
+          <div className="bg-primary/5 p-1 rounded-xl border border-primary/10 flex gap-1">
+            <button 
+              onClick={() => setAnalyticsView('weekly')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                analyticsView === 'weekly' ? 'bg-white text-primary shadow-sm' : 'text-primary/50 hover:text-primary/80'
+              }`}
+            >
+              Weekly Analytics
+            </button>
+            <button 
+              onClick={() => setAnalyticsView('historical')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                analyticsView === 'historical' ? 'bg-white text-primary shadow-sm' : 'text-primary/50 hover:text-primary/80'
+              }`}
+            >
+              Historical Logs
+            </button>
+          </div>
+          <div className="text-xs font-bold text-primary/70 bg-white px-4 py-2.5 rounded-xl border border-primary/10 shadow-sm">
+            {new Date().toLocaleDateString('en-MY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+          </div>
         </div>
       </div>
         
-      {/* --- TOP ROW: QUICK STATS CARDS --- */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-primary/10 flex flex-col justify-center">
-          <h3 className="text-primary/60 text-sm font-bold uppercase tracking-wider mb-2">Active Students</h3>
-          <p className="text-3xl font-extrabold text-primary">{loading ? '...' : totalStudents}</p>
+      {/* CARD RUNTIME SEGMENTS */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5 shrink-0">
+        <div className="bg-white p-4 rounded-xl shadow-sm border border-primary/5 flex flex-col justify-center">
+          <h3 className="text-primary/50 text-xs font-bold uppercase tracking-wider mb-1">Active Students</h3>
+          <p className="text-2xl font-black text-primary">{loading ? '...' : totalStudents}</p>
         </div>
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-primary/10 flex flex-col justify-center">
-          <h3 className="text-primary/60 text-sm font-bold uppercase tracking-wider mb-2">Absent Today</h3>
-          <p className="text-3xl font-extrabold text-primary">{loading ? '...' : absentToday}</p>
+        <div className="bg-white p-4 rounded-xl shadow-sm border border-primary/5 flex flex-col justify-center">
+          <h3 className="text-primary/50 text-xs font-bold uppercase tracking-wider mb-1">Absent Today</h3>
+          <p className="text-2xl font-black text-primary">{loading ? '...' : absentToday}</p>
         </div>
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-primary/10 flex flex-col justify-center">
-          <h3 className="text-primary/60 text-sm font-bold uppercase tracking-wider mb-2">Weekly Checks</h3>
-          <p className="text-3xl font-extrabold text-primary">
+        <div className="bg-white p-4 rounded-xl shadow-sm border border-primary/5 flex flex-col justify-center">
+          <h3 className="text-primary/50 text-xs font-bold uppercase tracking-wider mb-1">Weekly Diagnostics</h3>
+          <p className="text-2xl font-black text-primary">
             {loading ? '...' : `${completedChecks} `}
-            <span className="text-lg text-primary/40 font-medium">/ {totalPossibleChecks}</span>
+            <span className="text-sm text-primary/40 font-bold">/ {totalPossibleChecks}</span>
           </p>
         </div>
-        <div className={`p-5 rounded-xl shadow-sm border flex flex-col justify-center transition-colors ${
-          hasOutbreak ? 'bg-secondary/10 border-secondary/30' : 'bg-white border-primary/10'
+
+        {/* TIERED OUTBREAK STATUS DYNAMIC CARD */}
+        <div className={`p-4 rounded-xl shadow-sm border flex flex-col justify-center transition-colors ${
+          isSchoolWideOutbreakActive ? 'bg-red-50 border-red-200' :
+          isLocalizedClusterActive ? 'bg-amber-50 border-amber-200' : 'bg-white border-primary/5'
         }`}>
-          <div className="flex justify-between items-start">
-            <h3 className={`text-sm font-bold uppercase tracking-wider ${hasOutbreak ? 'text-secondary' : 'text-primary/60'}`}>
+          <div className="flex justify-between items-center">
+            <h3 className={`text-xs font-bold uppercase tracking-wider ${
+              isSchoolWideOutbreakActive ? 'text-red-700' :
+              isLocalizedClusterActive ? 'text-amber-700' : 'text-primary/50'
+            }`}>
               Outbreak Status
             </h3>
-            {hasOutbreak && (
-              <span className="flex h-3 w-3 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-secondary"></span>
+            {(isLocalizedClusterActive || isSchoolWideOutbreakActive) && (
+              <span className="flex h-2 w-2 relative">
+                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                  isSchoolWideOutbreakActive ? 'bg-red-500' : 'bg-amber-500'
+                }`}></span>
+                <span className={`relative inline-flex rounded-full h-2 w-2 ${
+                  isSchoolWideOutbreakActive ? 'bg-red-500' : 'bg-amber-500'
+                }`}></span>
               </span>
             )}
           </div>
           {loading ? (
-             <p className="text-xl font-extrabold text-primary/40 mt-2">Loading...</p>
-          ) : hasOutbreak ? (
-            <div className="mt-2">
-              <p className="text-2xl font-extrabold text-secondary leading-none">WARNING</p>
-              <p className="text-sm text-secondary/80 font-bold mt-1">{topDisease.disease} ({topDisease.count} Cases)</p>
+             <p className="text-lg font-bold text-primary/40 mt-1">Loading...</p>
+          ) : isSchoolWideOutbreakActive ? (
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-lg font-black text-red-600 tracking-tight">CRITICAL ALERT</span>
+              <span className="text-[10px] text-red-700/80 font-bold uppercase">School-Wide</span>
+            </div>
+          ) : isLocalizedClusterActive ? (
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-lg font-black text-amber-600 tracking-tight">ROOM WARNING</span>
+              <span className="text-[10px] text-amber-700/80 font-bold uppercase">({activeOutbreaks.length} Cluster{activeOutbreaks.length > 1 ? 's' : ''})</span>
             </div>
           ) : (
-            <p className="text-xl font-extrabold text-green-600 mt-2">All Clear</p>
+            <p className="text-lg font-extrabold text-green-600 mt-1">All Clear</p>
           )}
         </div>
       </div>
 
-      {/* --- MIDDLE ROW: LISTS & SHORT-TERM CHARTS --- */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-        <div className="lg:col-span-2 space-y-6">
-          
-          {/* Today Chart (Pie) */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-primary/10 h-72 flex flex-col">
-            <h3 className="text-lg font-bold text-primary mb-2">Today: Attendance Breakdown</h3>
-            <div className="flex-1 w-full h-full">
-              {!loading && todayAttendanceData.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={todayAttendanceData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
-                      {todayAttendanceData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip />
-                    <Legend verticalAlign="bottom" height={36}/>
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="flex items-center justify-center h-full text-primary/40 font-bold">No Data Yet</div>
-              )}
-            </div>
-          </div>
-          
-          {/* Weekly Chart (Bar) */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-primary/10 h-72 flex flex-col">
-            <h3 className="text-lg font-bold text-primary mb-2">This Week: Health Flags Timeline</h3>
-            <div className="flex-1 w-full h-full">
-               {!loading ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weeklyTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
-                    <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
-                    <Tooltip cursor={{fill: '#f5f5f5'}} />
-                    <Legend iconType="circle" wrapperStyle={{fontSize: '12px'}}/>
-                    <Bar dataKey="HFMD" stackId="a" fill={DISEASE_COLORS['HFMD']} radius={[0, 0, 0, 0]} />
-                    <Bar dataKey="Head Lice" stackId="a" fill={DISEASE_COLORS['Head Lice']} radius={[0, 0, 0, 0]} />
-                    <Bar dataKey="Flu" stackId="a" fill={DISEASE_COLORS['Flu']} radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-               ) : (
-                <div className="flex items-center justify-center h-full text-primary/40 font-bold">Loading...</div>
-               )}
-            </div>
-          </div>
-        </div>
-
-        {/* Right Col: Ranked Case List */}
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-primary/10 flex flex-col h-full">
-          <h3 className="text-lg font-bold text-primary mb-1">Weekly Potential Cases</h3>
-          <p className="text-xs text-primary/50 font-medium mb-5">Ranked by highest occurrence</p>
-          <div className="space-y-4 flex-1">
-            {sortedCases.map((item, index) => (
-              <div key={item.disease} className="flex items-center justify-between p-3 rounded-lg border border-primary/5 bg-tertiary/10">
-                <div className="flex items-center gap-3">
-                  <div className={`h-8 w-8 rounded-full flex items-center justify-center font-bold text-sm ${
-                    index === 0 && item.count > 0 ? 'bg-secondary/20 text-secondary' : 'bg-primary/10 text-primary'
-                  }`}>
-                    {index + 1}
-                  </div>
-                  <span className="font-bold text-primary">{item.disease}</span>
-                </div>
-                <div className={`px-3 py-1 rounded-full text-sm font-bold ${
-                  item.count >= 3 ? 'bg-secondary text-white shadow-sm' : 
-                  item.count > 0 ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800'
-                }`}>
-                  {item.count} {item.count === 1 ? 'Case' : 'Cases'}
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 p-4 rounded-lg bg-primary/5 border border-primary/10 text-xs text-primary/70 font-medium leading-relaxed">
-            <span className="font-bold text-secondary">Note:</span> 3 or more potential cases of a single highly contagious disease within a week triggers an automatic outbreak warning.
-          </div>
-        </div>
-      </div>
-
-      {/* --- BOTTOM ROW: LONG-TERM TREND CHARTS --- */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      {/* LOWER LAYER BASE BLOCKS */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-5 min-h-0 overflow-hidden mb-2">
         
-        {/* Dynamic Monthly Chart */}
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-primary/10 h-80 flex flex-col">
-          <h3 className="text-lg font-bold text-primary mb-4">Monthly Case Overview</h3>
-          <div className="flex-1 w-full h-full">
-            {!loading ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
-                  <YAxis yAxisId="left" allowDecimals={false} axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
-                  <Tooltip cursor={{fill: '#f5f5f5'}} />
-                  <Legend wrapperStyle={{fontSize: '12px'}}/>
-                  <Bar yAxisId="left" dataKey="Cases" fill={DISEASE_COLORS['HFMD']} radius={[4, 4, 0, 0]} barSize={30} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex items-center justify-center h-full text-primary/40 font-bold">Loading...</div>
+        {/* INTERCHANGEABLE CHART DISPLAY CANVAS */}
+        <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-5 min-h-0 relative">
+          {analyticsView === 'weekly' ? (
+            <WeeklyCharts 
+              loading={loading}
+              todayAttendanceData={todayAttendanceData}
+              weeklyTrendData={weeklyTrendData}
+              COLORS={COLORS}
+              DISEASE_COLORS={DISEASE_COLORS}
+            />
+          ) : (
+            <HistoricalCharts 
+              loading={loading}
+              monthlyData={monthlyData}
+              yearlyData={yearlyData}
+              DISEASE_COLORS={DISEASE_COLORS}
+            />
+          )}
+        </div>
+
+        {/* RIGHT PANEL SIDEBAR: REAL-TIME EPIDEMIOLOGICAL WATCHLIST */}
+        <div className="bg-white p-5 rounded-xl shadow-sm border border-primary/5 flex flex-col min-h-0 h-full">
+          <div className="mb-4">
+            <h3 className="text-sm font-bold text-primary">Classroom Outbreak Watch</h3>
+            <p className="text-xs text-primary/50 font-medium">Active environmental transmissions monitored this week</p>
+          </div>
+          
+          <div className="space-y-3 flex-1 overflow-y-auto pr-1 custom-scrollbar min-h-0">
+            {/* 1. Macro School-Wide Threshold Warnings (Appears pinning to top if triggered) */}
+            {!loading && isSchoolWideOutbreakActive && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 space-y-1.5 shadow-sm shrink-0">
+                <p className="text-xs font-black tracking-tight flex items-center gap-1.5">
+                  🚨 SCHOOL-WIDE CONTAGION TRIGGERED
+                </p>
+                <p className="text-[10px] leading-relaxed font-medium text-red-700/90">
+                  Cross-classroom contamination vectors or high-density attack thresholds ($\ge 10\%$) verified. Initiate institutional response procedures.
+                </p>
+              </div>
             )}
+
+            {/* 2. Room-by-room segmented tracking clusters */}
+            {!loading && activeOutbreaks.length > 0 ? (
+              activeOutbreaks.map((outbreak, index) => (
+                <div key={index} className="flex items-center justify-between p-2.5 rounded-xl border border-secondary/10 bg-secondary/5 transition-all">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-7 w-7 rounded-lg bg-secondary/20 text-secondary flex items-center justify-center font-bold text-xs shrink-0">
+                      ⚠️
+                    </div>
+                    <div className="min-w-0">
+                      <span className="font-bold text-xs text-primary block truncate">{outbreak.className}</span>
+                      <span className="text-[10px] text-primary/60 font-semibold uppercase tracking-wider">{outbreak.disease}</span>
+                    </div>
+                  </div>
+                  <div className="px-2.5 py-0.5 rounded-md text-xs font-black bg-secondary text-white shadow-sm shrink-0">
+                    {outbreak.count} Cases
+                  </div>
+                </div>
+              ))
+            ) : !loading ? (
+              <div className="flex flex-col items-center justify-center h-full text-center p-4">
+                <span className="text-2xl mb-2">🛡️</span>
+                <p className="text-xs font-bold text-green-600">Normal</p>
+                <p className="text-[10px] text-primary/40 font-medium mt-0.5">No localized room-level transmissions discovered.</p>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center h-full text-xs text-primary/40 font-bold">Loading Watchlists...</div>
+            )}
+          </div>
+
+          <div className="mt-4 p-3 rounded-xl bg-primary/5 border border-primary/10 text-[11px] text-primary/70 font-medium leading-normal shrink-0">
+            <span className="font-bold text-secondary">SOP Threshold Rules:</span>
+            <ul className="list-disc pl-4 mt-1 space-y-0.5 text-[10px] text-primary/60">
+              <li><b>Classroom Cluster:</b> $\ge 3$ matching results within an isolated room bubble.</li>
+              <li><b>School-Wide Alert:</b> $\ge 2$ rooms infected with same strain <b>OR</b> global attack rate crosses $\ge 10\%$.</li>
+            </ul>
           </div>
         </div>
 
-        {/* Dynamic Yearly Chart */}
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-primary/10 h-80 flex flex-col">
-          <h3 className="text-lg font-bold text-primary mb-4">Yearly Attendance Trend</h3>
-          <div className="flex-1 w-full h-full">
-            {!loading ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={yearlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-                  <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} />
-                  <YAxis axisLine={false} tickLine={false} tick={{fill: '#5A7184', fontSize: 12}} domain={[0, 100]} />
-                  <Tooltip formatter={(value) => [`${value}%`, 'Attendance Rate']} />
-                  <Line type="monotone" connectNulls dataKey="Rate" stroke="#2E7D32" strokeWidth={3} dot={{r: 4, strokeWidth: 2}} activeDot={{r: 6}} />
-                </LineChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex items-center justify-center h-full text-primary/40 font-bold">Loading...</div>
-            )}
-          </div>
-        </div>
       </div>
-    </>
+    </div>
   );
 }
