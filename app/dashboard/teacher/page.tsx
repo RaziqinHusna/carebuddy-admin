@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../utils/supabase';
 import { useRouter } from 'next/navigation';
 
@@ -25,6 +25,12 @@ export default function TeachersManagementPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [classFilter, setClassFilter] = useState<string>('all');
+
+  // --- DYNAMIC COLUMN RESIZING CONFIGURATION PARAMETERS ---
+  const [profileColumnWidth, setProfileColumnWidth] = useState(280); // Default width bounds for teacher name cell
+  const isDraggingResize = useRef(false);
+  const dragStartingXCoord = useRef(0);
+  const dragStartingWidth = useRef(0);
 
   // --- CUSTOM POPUP STATES ---
   const [toast, setToast] = useState<{ show: boolean; msg: string; type: 'success' | 'error' }>({ show: false, msg: '', type: 'success' });
@@ -75,6 +81,37 @@ export default function TeachersManagementPage() {
   useEffect(() => {
     fetchTeachers();
   }, []);
+
+  // --- MOUSE TRACKING RESIZE MIGRATION INTERFACES ---
+  const initiateColumnResize = (e: React.MouseEvent) => {
+    isDraggingResize.current = true;
+    dragStartingXCoord.current = e.clientX;
+    dragStartingWidth.current = profileColumnWidth;
+
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+
+    window.addEventListener('mousemove', processColumnResizeMove);
+    window.addEventListener('mouseup', terminateColumnResize);
+  };
+
+  const processColumnResizeMove = (e: MouseEvent) => {
+    if (!isDraggingResize.current) return;
+    const computedDeltaX = e.clientX - dragStartingXCoord.current;
+    
+    // Bounds restricted securely between 160px and 600px to safeguard UI constraints cleanly
+    const dynamicNewWidth = Math.max(160, Math.min(600, dragStartingWidth.current + computedDeltaX));
+    setProfileColumnWidth(dynamicNewWidth);
+  };
+
+  const terminateColumnResize = () => {
+    isDraggingResize.current = false;
+    document.body.style.userSelect = '';
+    document.body.style.cursor = '';
+
+    window.removeEventListener('mousemove', processColumnResizeMove);
+    window.removeEventListener('mouseup', terminateColumnResize);
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -329,7 +366,7 @@ export default function TeachersManagementPage() {
               </button>
             </div>
 
-            <form onSubmit={handleInviteSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleInviteSubmit} className="p-6 space-y-4 overflow-hidden">
               <div>
                 <label className="block text-sm font-semibold text-primary mb-2">Profile Picture</label>
                 <div className="mt-1 flex justify-center px-4 py-4 border-2 border-primary/20 border-dashed rounded-xl hover:border-secondary hover:bg-secondary/5 transition-all relative group cursor-pointer">
@@ -340,7 +377,7 @@ export default function TeachersManagementPage() {
                       <>
                         <div className="flex text-xs text-primary/60 justify-center font-semibold">
                           <span className="relative cursor-pointer text-secondary hover:text-secondary/80 focus-within:outline-none">
-                            <span>Upload photo asset</span>
+                            <span>Upload photo</span>
                             <input id="file-upload" name="file-upload" type="file" accept="image/*" className="sr-only" onChange={handleFileChange} />
                           </span>
                         </div>
@@ -358,7 +395,8 @@ export default function TeachersManagementPage() {
                     <label className="text-sm font-semibold text-primary">Full Name <span className="text-secondary">*</span></label>
                     <div className="relative group/tooltip inline-block">
                       <span className="cursor-help text-xs font-bold text-primary/40 hover:text-secondary transition-colors bg-primary/5 h-4 w-4 rounded-full flex items-center justify-center font-serif">i</span>
-                      <div className="absolute bottom-full right-0 mb-2 w-48 p-2.5 bg-primary text-[11px] font-medium text-white rounded-lg shadow-xl opacity-0 scale-95 pointer-events-none group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 transition-all z-20 leading-normal origin-bottom-right">
+                      {/* FIXED: Placed top-full to eliminate modal header occlusion overlaps */}
+                      <div className="absolute top-full right-0 mt-1 w-52 p-2.5 bg-primary text-[11px] font-medium text-white rounded-lg shadow-xl opacity-0 scale-95 pointer-events-none group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 transition-all z-50 leading-normal origin-top-right">
                         Accepts letters, spaces, hyphens, and apostrophes.<br />
                         <span className="text-secondary font-bold">No numbers or symbols allowed.</span>
                       </div>
@@ -379,7 +417,8 @@ export default function TeachersManagementPage() {
                     <label className="text-sm font-semibold text-primary">Phone Number <span className="text-secondary">*</span></label>
                     <div className="relative group/tooltip inline-block">
                       <span className="cursor-help text-xs font-bold text-primary/40 hover:text-secondary transition-colors bg-primary/5 h-4 w-4 rounded-full flex items-center justify-center font-serif">i</span>
-                      <div className="absolute bottom-full right-0 mb-2 w-48 p-2.5 bg-primary text-[11px] font-medium text-white rounded-lg shadow-xl opacity-0 scale-95 pointer-events-none group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 transition-all z-20 leading-normal origin-bottom-right">
+                      {/* FIXED: Placed top-full to eliminate modal header occlusion overlaps */}
+                      <div className="absolute top-full right-0 mt-1 w-52 p-2.5 bg-primary text-[11px] font-medium text-white rounded-lg shadow-xl opacity-0 scale-95 pointer-events-none group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 transition-all z-50 leading-normal origin-top-right">
                         Must match Malaysian mobile sequencing template:<br />
                         <span className="text-secondary font-bold">e.g., 012-3456789</span>
                       </div>
@@ -418,7 +457,7 @@ export default function TeachersManagementPage() {
               </button>
             </div>
 
-            <form onSubmit={handleModifySaveClick} className="p-6 space-y-4">
+            <form onSubmit={handleModifySaveClick} className="p-6 space-y-4 overflow-hidden">
               <div className="col-span-2">
                 <label className="block text-sm font-semibold text-primary mb-1">Email Address (Uneditable)</label>
                 <input type="email" value={modifyData.email} disabled className="w-full px-3 py-2 border border-primary/10 bg-primary/5 rounded-lg text-primary/60 outline-none cursor-not-allowed text-sm" />
@@ -430,7 +469,8 @@ export default function TeachersManagementPage() {
                     <label className="text-sm font-semibold text-primary">Full Name <span className="text-secondary">*</span></label>
                     <div className="relative group/tooltip inline-block">
                       <span className="cursor-help text-xs font-bold text-primary/40 hover:text-secondary transition-colors bg-primary/5 h-4 w-4 rounded-full flex items-center justify-center font-serif">i</span>
-                      <div className="absolute bottom-full right-0 mb-2 w-48 p-2.5 bg-primary text-[11px] font-medium text-white rounded-lg shadow-xl opacity-0 scale-95 pointer-events-none group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 transition-all z-20 leading-normal origin-bottom-right">
+                      {/* FIXED: Placed top-full to eliminate modal header occlusion overlaps */}
+                      <div className="absolute top-full right-0 mt-1 w-52 p-2.5 bg-primary text-[11px] font-medium text-white rounded-lg shadow-xl opacity-0 scale-95 pointer-events-none group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 transition-all z-50 leading-normal origin-top-right">
                         Accepts letters, spaces, hyphens, and apostrophes.<br />
                         <span className="text-secondary font-bold">No numbers or symbols allowed.</span>
                       </div>
@@ -451,7 +491,8 @@ export default function TeachersManagementPage() {
                     <label className="text-sm font-semibold text-primary">Phone Number <span className="text-secondary">*</span></label>
                     <div className="relative group/tooltip inline-block">
                       <span className="cursor-help text-xs font-bold text-primary/40 hover:text-secondary transition-colors bg-primary/5 h-4 w-4 rounded-full flex items-center justify-center font-serif">i</span>
-                      <div className="absolute bottom-full right-0 mb-2 w-48 p-2.5 bg-primary text-[11px] font-medium text-white rounded-lg shadow-xl opacity-0 scale-95 pointer-events-none group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 transition-all z-20 leading-normal origin-bottom-right">
+                      {/* FIXED: Placed top-full to eliminate modal header occlusion overlaps */}
+                      <div className="absolute top-full right-0 mt-1 w-52 p-2.5 bg-primary text-[11px] font-medium text-white rounded-lg shadow-xl opacity-0 scale-95 pointer-events-none group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 transition-all z-50 leading-normal origin-top-right">
                         Must match Malaysian mobile sequencing template:<br />
                         <span className="text-secondary font-bold">e.g., 012-3456789</span>
                       </div>
@@ -535,18 +576,31 @@ export default function TeachersManagementPage() {
         </div>
       </div>
         
-      {/* DATAGRID DISPLAY CANVAS WITH STRICT INTERNAL CONTAINER SCROLLING */}
+      {/* DATAGRID DISPLAY CANVAS WITH DRAG-RESIZABLE COLUMN PROFILING AND STRICT CONTAINER SCROLLING */}
       <div className="flex-1 bg-white rounded-xl shadow-sm border border-primary/10 overflow-hidden flex flex-col min-h-0">
         <div className="flex-1 overflow-auto custom-scrollbar">
-          <table className="w-full text-left border-collapse whitespace-nowrap relative">
+          {/* FIXED: Changed layout class from 'table-fixed' to 'table-auto' so it fits by default and only scrolls when pulled wide */}
+          <table className="w-full text-left border-collapse table-auto relative">
             <thead>
               <tr className="bg-tertiary/50 border-b border-primary/10 text-primary font-bold text-sm sticky top-0 z-10 backdrop-blur-md">
-                <th className="p-4 w-96 min-w-[24rem] max-w-md">Teacher</th>
+                {/* Dynamically assign variable pixel width configurations from hook state */}
+                <th 
+                  style={{ width: `${profileColumnWidth}px` }} 
+                  className="p-4 min-w-[12rem] max-w-xl relative group/resize select-none"
+                >
+                  <span>Teacher</span>
+                  {/* Invisible structural draggable divider link mapping */}
+                  <div 
+                    onMouseDown={initiateColumnResize}
+                    className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize bg-transparent group-hover/resize:bg-secondary/30 hover:!bg-secondary transition-colors z-20"
+                  />
+                </th>
+                {/* Removed fixed hardcoded width columns so they autoscale dynamically to fill container */}
                 <th className="p-4">Staff ID</th>
                 <th className="p-4">Phone</th>
                 <th className="p-4">Joined Date</th>
                 <th className="p-4">Status</th>
-                <th className="p-4 text-right pr-6">Actions</th>
+                <th className="p-4 text-right pr-6 w-24">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -565,7 +619,7 @@ export default function TeachersManagementPage() {
                       />
                       <h4 className="text-sm font-bold text-primary">No Staff Profiles Tracked</h4>
                       <p className="text-xs font-medium text-primary/50 mt-1 mb-4 max-w-[260px]">
-                        Your kindergarten dashboard has no active members. Click below to register your faculty records.
+                        Your kindergarten dashboard has no active members. Click below to register faculty members.
                       </p>
                       <button 
                         onClick={() => setIsInviteModalOpen(true)}
@@ -587,13 +641,13 @@ export default function TeachersManagementPage() {
                       />
                       <h4 className="text-sm font-bold text-primary">No Staff Matches Discovered</h4>
                       <p className="text-xs font-medium text-primary/50 mt-1 mb-4 max-w-[260px]">
-                        We couldn't locate any records answering that search sequence or option subset.
+                         
                       </p>
                       <button 
                         onClick={clearActiveFilters}
                         className="px-4 py-1.5 text-xs font-bold bg-white text-secondary hover:bg-secondary/5 rounded-xl border border-secondary/20 transition-all shadow-sm"
                       >
-                        Reset Search Filters
+                        Reset 
                       </button>
                     </div>
                   </td>
@@ -601,8 +655,9 @@ export default function TeachersManagementPage() {
               ) : (
                 filteredTeachers.map((teacher) => (
                   <tr key={teacher.id} className="border-b border-primary/5 hover:bg-tertiary/30 transition-colors">
-                    <td className="p-4 w-96 min-w-[24rem] max-w-md">
-                      <div className="flex items-center gap-3">
+                    {/* Enforces clean string clipping if column is compressed tiny by user */}
+                    <td style={{ maxWidth: `${profileColumnWidth}px` }} className="p-4 overflow-hidden">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center overflow-hidden shrink-0 border border-primary/20">
                           {teacher.avatarUrl ? (
                             <img src={teacher.avatarUrl} alt="" className="h-full w-full object-cover" />
@@ -610,18 +665,18 @@ export default function TeachersManagementPage() {
                             <svg className="h-6 w-6 text-primary/40" fill="currentColor" viewBox="0 0 24 24"><path d="M24 20.993V24H0v-2.996A14.977 14.977 0 0112.004 15c4.904 0 9.26 2.354 11.996 5.993zM16.002 8.999a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
                           )}
                         </div>
-                        <div className="min-w-0 truncate">
+                        <div className="min-w-0 flex-1">
                           <div className="font-bold text-primary truncate" title={teacher.name}>{teacher.name || 'Pending Setup'}</div>
                           <div className="text-sm text-primary/60 truncate" title={teacher.email}>{teacher.email}</div>
                         </div>
                       </div>
                     </td>
                     
-                    <td className="p-4 text-primary font-medium">{teacher.staffId || '-'}</td>
-                    <td className="p-4 text-primary font-medium">{teacher.phone || '-'}</td>
-                    <td className="p-4 text-primary/70 text-sm font-medium">{teacher.joinedAt}</td>
+                    <td className="p-4 text-primary font-medium truncate">{teacher.staffId || '-'}</td>
+                    <td className="p-4 text-primary font-medium truncate">{teacher.phone || '-'}</td>
+                    <td className="p-4 text-primary/70 text-sm font-medium truncate">{teacher.joinedAt}</td>
                     
-                    <td className="p-4">
+                    <td className="p-4 whitespace-nowrap">
                       <span className={`px-3 py-1 text-xs font-bold rounded-full border
                         ${teacher.status === 'success' ? 'bg-green-100 text-green-800 border-green-200' : ''}
                         ${teacher.status === 'pending' ? 'bg-yellow-100 text-yellow-800 border-yellow-200' : ''}
@@ -631,7 +686,7 @@ export default function TeachersManagementPage() {
                       </span>
                     </td>
                     
-                    <td className="p-4 text-right pr-6">
+                    <td className="p-4 text-right pr-6" onClick={(e) => e.stopPropagation()}>
                       <button 
                         onClick={() => openModifyModal(teacher)}
                         className="text-primary/40 hover:text-secondary transition-colors p-2 rounded-full hover:bg-secondary/10 inline-flex items-center justify-center shrink-0"
