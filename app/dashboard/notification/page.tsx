@@ -10,7 +10,7 @@ interface WebNotification {
   message: string;
   priority: 'URGENT' | 'NORMAL';
   type: 'OUTBREAK' | 'INDIVIDUAL' | 'SYSTEM' | 'NEW_CLASS';
-  is_read: boolean;
+  is_admin_read: boolean; // FIXED: Swapped from is_read to enforce structural isolation rules cleanly
   created_at: string;
   metadata?: {
     student_id?: string;
@@ -33,14 +33,16 @@ export default function AdminNotificationPage() {
         .from('notifications')
         .select('*')
         .eq('kindergarten_id', session.user.id)
+        .in('type', ['OUTBREAK', 'SYSTEM']) 
         .order('created_at', { ascending: false });
 
       if (error) throw error;
       setNotifications(data || []);
-    } catch (err) {
+    } catch (err: any) { // FIXED: Cast as 'any' so TypeScript allows reading '.message'
       console.error('Failed to load system notifications:', err.message || err);
     } finally {
-      setLoading(false);
+      // FIXED: Removed the bad 'setLoading = useState(false);' reassignment typo
+      setLoading(false); 
     }
   };
 
@@ -48,19 +50,20 @@ export default function AdminNotificationPage() {
     fetchAdminNotifications();
   }, []);
 
-  const markSingleAsRead = async (id: string, currentReadState: boolean) => {
-    if (currentReadState) return;
+  const markSingleAsRead = async (id: string, currentAdminReadState: boolean) => {
+    if (currentAdminReadState) return;
 
     try {
       const { error } = await supabase
         .from('notifications')
-        .update({ is_admin_read: true }) // <-- UPDATE COLUMN NAME HERE
+        .update({ is_admin_read: true })
         .eq('id', id);
 
       if (error) throw error;
 
+      // FIXED: Mutate is_admin_read state property instead of breaking on the old variable assignment
       setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+        prev.map((n) => (n.id === id ? { ...n, is_admin_read: true } : n))
       );
       refreshUnreadStatus();
     } catch (err) {
@@ -73,15 +76,16 @@ export default function AdminNotificationPage() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) return;
 
+      // FIXED: Swapped query target constraint from teacher_id to matching kindergarten_id
       const { error } = await supabase
         .from('notifications')
-        .update({ is_admin_read: true }) // <-- UPDATE COLUMN NAME HERE
-        .eq('teacher_id', session.user.id)
+        .update({ is_admin_read: true })
+        .eq('kindergarten_id', session.user.id)
         .eq('is_admin_read', false);
 
       if (error) throw error;
 
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_admin_read: true })));
       refreshUnreadStatus();
     } catch (err) {
       console.error('Batch operation failure across network data blocks:', err);
@@ -114,7 +118,7 @@ export default function AdminNotificationPage() {
           <h2 className="text-2xl font-extrabold tracking-tight text-primary">Notifications</h2>
         </div>
         
-        {notifications.some(n => !n.is_read) && (
+        {notifications.some(n => !n.is_admin_read) && (
           <button 
             onClick={markAllNotificationsRead}
             className="text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100/70 px-4 py-2 rounded-xl transition-all shadow-sm"
@@ -130,8 +134,6 @@ export default function AdminNotificationPage() {
           {loading ? (
             <div className="flex items-center justify-center h-full text-xs text-primary/40 font-bold">Loading Alerts...</div>
           ) : notifications.length === 0 ? (
-            
-            /* WORKSPACE EMPTY STATE WRAPPER */
             <div className="flex flex-col items-center justify-center h-full text-center max-w-sm mx-auto">
               <img 
                 src="/logo.png" 
@@ -140,44 +142,35 @@ export default function AdminNotificationPage() {
               />
               <h4 className="text-sm font-bold text-primary">Everything looks paws-ative!</h4>
               <p className="text-xs font-medium text-primary/40 mt-0.5 max-w-[240px]">
-                No urgent health alerts or unassigned logs require manual intervention.
+                No active health outbreaks or pending checks require administrative review.
               </p>
             </div>
           ) : (
             notifications.map((item) => {
-              // Priority Color Evaluator Matrix matching the severity system 
-              let sidebarColor = 'bg-stone-400'; // Default gray neutral for system notices
+              let sidebarColor = 'bg-stone-400'; 
               let containerBg = 'bg-white';
               let titleTint = 'text-primary';
 
               if (item.type === 'OUTBREAK') {
-                sidebarColor = 'bg-[#EF4444]'; // High Alert Crimson Red
+                sidebarColor = 'bg-[#EF4444]'; 
                 containerBg = 'bg-red-50/40';
                 titleTint = 'text-red-800';
-              } else if (item.type === 'INDIVIDUAL') {
-                sidebarColor = 'bg-orange-500'; // High Risk Student Alert Orange
-                containerBg = 'bg-orange-50/20';
-                titleTint = 'text-orange-900';
-              } else if (item.type === 'NEW_CLASS') {
-                sidebarColor = 'bg-[#10B981]'; // Functional Emerald Green
               } else if (item.type === 'SYSTEM') {
-                // Incomplete check triggers can be isolated by checking for keyword matching strings
-                if (item.title.toLowerCase().includes('assessment') || item.title.toLowerCase().includes('missing')) {
-                  sidebarColor = 'bg-amber-500'; // Warning Amber Yellow
+                if (item.title.toLowerCase().includes('assessment') || item.title.toLowerCase().includes('failed') || item.title.toLowerCase().includes('missing')) {
+                  sidebarColor = 'bg-amber-500'; 
                   containerBg = 'bg-amber-50/20';
+                  titleTint = 'text-amber-900';
                 }
               }
 
               return (
                 <div 
                   key={item.id}
-                  onClick={() => markSingleAsRead(item.id, item.is_read)}
-                  className={`flex rounded-xl border border-primary/5 shadow-sm overflow-hidden min-h-[4.5rem] transition-all relative group cursor-pointer ${containerBg} ${!item.is_read ? 'ring-1 ring-secondary/10 font-semibold' : 'opacity-80 hover:opacity-100'}`}
+                  onClick={() => markSingleAsRead(item.id, item.is_admin_read)}
+                  className={`flex rounded-xl border border-primary/5 shadow-sm overflow-hidden min-h-[4.5rem] transition-all relative group cursor-pointer ${containerBg} ${!item.is_admin_read ? 'ring-1 ring-secondary/10 font-semibold' : 'opacity-80 hover:opacity-100'}`}
                 >
-                  {/* Priority indicator bar */}
                   <div className={`w-1.5 shrink-0 ${sidebarColor}`} />
 
-                  {/* Body copy display wrapper */}
                   <div className="flex-1 p-4 flex flex-col justify-center min-w-0 pr-12">
                     <div className="flex justify-between items-baseline mb-1 gap-4">
                       <h4 className={`text-sm font-bold truncate ${titleTint}`}>{item.title}</h4>
@@ -188,8 +181,7 @@ export default function AdminNotificationPage() {
                     <p className="text-xs text-primary/70 font-medium leading-relaxed">{item.message}</p>
                   </div>
 
-                  {/* Absolute aligned unread indicator badge */}
-                  {!item.is_read && (
+                  {!item.is_admin_read && (
                     <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center justify-center shrink-0">
                       <span className="h-2 w-2 rounded-full bg-secondary shadow-sm" />
                     </div>

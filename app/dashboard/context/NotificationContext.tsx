@@ -18,10 +18,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) return;
 
+      // FIXED: Evaluated read parameters using kindergarten_id and checked strictly for administrative scopes
       const { count } = await supabase
         .from('notifications')
         .select('*', { count: 'exact', head: true })
-        .eq('teacher_id', session.user.id)
+        .eq('kindergarten_id', session.user.id)
+        .in('type', ['OUTBREAK', 'SYSTEM'])
         .eq('is_admin_read', false);
 
       setHasUnread((count || 0) > 0);

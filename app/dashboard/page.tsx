@@ -428,8 +428,8 @@ export default function DashboardPage() {
           <div className="mt-4 p-3 rounded-xl bg-primary/5 border border-primary/10 text-[11px] text-primary/70 font-medium leading-normal shrink-0">
             <span className="font-bold text-secondary">SOP Threshold Rules:</span>
             <ul className="list-disc pl-4 mt-1 space-y-0.5 text-[10px] text-primary/60">
-              <li><b>Classroom Cluster:</b> $\ge 3$ matching results within an isolated room bubble.</li>
-              <li><b>School-Wide Alert:</b> $\ge 2$ rooms infected with same strain <b>OR</b> global attack rate crosses $\ge 10\%$.</li>
+              <li><b>Classroom Cluster:</b> 3 matching results within an isolated room bubble.</li>
+              <li><b>School-Wide Alert:</b> 2 rooms infected with same strain <b>OR</b> global attack rate crosses 10.</li>
             </ul>
           </div>
         </div>
