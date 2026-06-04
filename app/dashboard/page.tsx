@@ -344,7 +344,7 @@ export default function DashboardPage() {
             </div>
           ) : isLocalizedClusterActive ? (
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-lg font-black text-amber-600 tracking-tight">ROOM WARNING</span>
+              <span className="text-lg font-black text-amber-600 tracking-tight">CLASSROOM WARNING</span>
               <span className="text-[10px] text-amber-700/80 font-bold uppercase">({activeOutbreaks.length} Cluster{activeOutbreaks.length > 1 ? 's' : ''})</span>
             </div>
           ) : (
@@ -391,7 +391,7 @@ export default function DashboardPage() {
                   🚨 SCHOOL-WIDE CONTAGION TRIGGERED
                 </p>
                 <p className="text-[10px] leading-relaxed font-medium text-red-700/90">
-                  Cross-classroom contamination vectors or high-density attack thresholds ($\ge 10\%$) verified. Initiate institutional response procedures.
+                  Cross-classroom contamination or global contamination rate crosses 10 students detected. Initiate institutional response procedures.
                 </p>
               </div>
             )}
@@ -418,7 +418,7 @@ export default function DashboardPage() {
               <div className="flex flex-col items-center justify-center h-full text-center p-4">
                 <span className="text-2xl mb-2">🛡️</span>
                 <p className="text-xs font-bold text-green-600">Normal</p>
-                <p className="text-[10px] text-primary/40 font-medium mt-0.5">No localized room-level transmissions discovered.</p>
+                <p className="text-[10px] text-primary/40 font-medium mt-0.5">No classroom-level transmissions discovered.</p>
               </div>
             ) : (
               <div className="flex items-center justify-center h-full text-xs text-primary/40 font-bold">Loading Watchlists...</div>
@@ -428,8 +428,8 @@ export default function DashboardPage() {
           <div className="mt-4 p-3 rounded-xl bg-primary/5 border border-primary/10 text-[11px] text-primary/70 font-medium leading-normal shrink-0">
             <span className="font-bold text-secondary">SOP Threshold Rules:</span>
             <ul className="list-disc pl-4 mt-1 space-y-0.5 text-[10px] text-primary/60">
-              <li><b>Classroom Cluster:</b> 3 matching results within an isolated room bubble.</li>
-              <li><b>School-Wide Alert:</b> 2 rooms infected with same strain <b>OR</b> global attack rate crosses 10.</li>
+              <li><b>Classroom Cluster:</b> 3 matching health flags within a classroom.</li>
+              <li><b>School-Wide Alert:</b> 2 classes infected with same contagious disease <b>OR</b> global attack rate crosses 10 students.</li>
             </ul>
           </div>
         </div>
