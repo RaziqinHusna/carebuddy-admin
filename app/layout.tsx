@@ -18,8 +18,8 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       {
-        url: '/icon.png?v=1',
-        href: '/icon.png?v=1',
+        url: '/icon.png',
+        href: '/icon.png',
       },
     ],
   },
