@@ -166,6 +166,7 @@ export default function AdminNotificationPage() {
               return (
                 <div 
                   key={item.id}
+                  // FIXED: Updated parameter passing from item.is_read to item.is_admin_read
                   onClick={() => markSingleAsRead(item.id, item.is_admin_read)}
                   className={`flex rounded-xl border border-primary/5 shadow-sm overflow-hidden min-h-[4.5rem] transition-all relative group cursor-pointer ${containerBg} ${!item.is_admin_read ? 'ring-1 ring-secondary/10 font-semibold' : 'opacity-80 hover:opacity-100'}`}
                 >
@@ -181,6 +182,7 @@ export default function AdminNotificationPage() {
                     <p className="text-xs text-primary/70 font-medium leading-relaxed">{item.message}</p>
                   </div>
 
+                  {/* FIXED: Swapped out badge checking state parameter to matches is_admin_read */}
                   {!item.is_admin_read && (
                     <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center justify-center shrink-0">
                       <span className="h-2 w-2 rounded-full bg-secondary shadow-sm" />
