@@ -18,20 +18,27 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
+    // 1. Capture the URL hash fragments
     const hash = window.location.hash;
     
-    if (hash.includes('type=recovery')) {
+    // 2. Catch BOTH password recovery AND new teacher invitations!
+    if (
+      hash.includes('type=recovery') || 
+      hash.includes('type=invite') || 
+      hash.includes('access_token')
+    ) {
       setView('update-password');
     }
 
+    // 3. Keep your existing error description parser intact
     if (hash.includes('error_description')) {
       const params = new URLSearchParams(hash.replace('#', '?'));
       const errorMsg = params.get('error_description');
       if (errorMsg) setError(errorMsg.replace(/\+/g, ' '));
     }
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY' || event === 'USER_UPDATED') {
         setView('update-password');
       }
     });
