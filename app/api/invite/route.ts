@@ -5,7 +5,6 @@ export async function POST(request: Request) {
   try {
     console.log("1. API hit! Receiving FormData...");
 
-    // 1. Unpack the FormData instead of JSON
     const formData = await request.formData();
     const email = formData.get('email') as string;
     const adminId = formData.get('adminId') as string;
@@ -25,11 +24,8 @@ export async function POST(request: Request) {
 
     let avatarUrl = '';
 
-    // 2. If there is an image, upload it to the 'avatars' bucket first!
     if (file) {
       console.log("2. Image detected! Uploading to Storage...");
-      
-      // Create a unique file name using the timestamp so images don't overwrite each other
       const fileExt = file.name.split('.').pop();
       const fileName = `${adminId}-${Date.now()}.${fileExt}`;
 
@@ -42,7 +38,6 @@ export async function POST(request: Request) {
         throw uploadError;
       }
 
-      // 3. Get the public URL for the image we just saved
       const { data: { publicUrl } } = supabaseAdmin.storage
         .from('avatars')
         .getPublicUrl(fileName);
@@ -51,10 +46,15 @@ export async function POST(request: Request) {
       console.log("3. Image uploaded successfully! URL:", avatarUrl);
     }
 
-    console.log(`4. Attempting to invite ${email}...`);
+    // Capture the exact domain url sending the invite dynamically (Vercel vs Localhost)
+    const requestUrl = new URL(request.url);
+    const origin = requestUrl.origin;
+
+    console.log(`4. Attempting to invite ${email} with redirect target...`);
     
-    // 4. Inject the text AND the new avatarUrl into the database
+    // FIXED: Explicitly pass options.redirectTo to stop Supabase from dumping tokens
     const { data, error } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
+      redirectTo: `${origin}`, // This forces the confirmation token hash to bind directly to your main page layout!
       data: { 
         kindergarten_id: adminId, 
         role: 'teacher',
