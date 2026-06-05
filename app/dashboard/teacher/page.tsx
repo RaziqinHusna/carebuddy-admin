@@ -61,18 +61,34 @@ export default function TeachersManagementPage() {
 
   const fetchTeachers = async () => {
     try {
+      setLoadingData(true);
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
+      if (!session) {
+        showToast("Session expired. Please log in again.", "error");
+        return;
+      }
 
-      const response = await fetch(`/api/teachers?adminId=${session.user.id}`);
+      // Explicitly pull the domain window origin to ensure absolute path matching on Vercel
+      const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+      const response = await fetch(`${baseUrl}/api/teachers?adminId=${session.user.id}`);
+      
+      // Check if the server responded with an error code (e.g., 401, 500)
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Server returned ${response.status}: ${errorText}`);
+      }
+
       const data = await response.json();
       
       if (data.teachers) {
         setTeachers(data.teachers);
+      } else {
+        setTeachers([]);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Failed to fetch teachers:", error);
-      showToast("Failed to load teachers data.", "error");
+      // This will instantly print out the true cause of the empty array on your screen
+      showToast(`Database connection failure: ${error.message || error}`, "error");
     } finally {
       setLoadingData(false);
     }

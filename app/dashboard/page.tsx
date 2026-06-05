@@ -20,6 +20,10 @@ export default function DashboardPage() {
 
   // --- DATA STATES ---
   const [loading, setLoading] = useState(true);
+  
+  // FIXED: Added dedicated error feedback banner state
+  const [errorFeedback, setErrorFeedback] = useState<string | null>(null);
+  
   const [totalStudents, setTotalStudents] = useState(0);
   const [absentToday, setAbsentToday] = useState(0);
   const [completedChecks, setCompletedChecks] = useState(0);
@@ -47,6 +51,8 @@ export default function DashboardPage() {
 
   const fetchDashboardData = async () => {
     setLoading(true);
+    setErrorFeedback(null); // Clear any previous error logs before fetching fresh state
+    
     try {
       const now = new Date();
       const offset = now.getTimezoneOffset() * 60000;
@@ -62,17 +68,22 @@ export default function DashboardPage() {
       const firstDayOfYear = new Date(currentYear, 0, 1).toISOString().split('T')[0];
 
       // 1. Total Students
-      const { count: studentCount } = await supabase
+      const { count: studentCount, error: studentError } = await supabase
         .from('student')
         .select('*', { count: 'exact', head: true });
+      
+      if (studentError) throw new Error(`Student Database Error: ${studentError.message}`);
+      
       const total = studentCount || 0;
       setTotalStudents(total);
 
       // 2. Attendance
-      const { data: attendanceData } = await supabase
+      const { data: attendanceData, error: attendanceError } = await supabase
         .from('attendance')
         .select('status')
         .eq('date', localToday);
+
+      if (attendanceError) throw new Error(`Attendance Database Error: ${attendanceError.message}`);
 
       let presentCount = 0;
       let lateCount = 0;
@@ -92,8 +103,8 @@ export default function DashboardPage() {
         { name: 'Absent', value: totalAbsent }
       ]);
 
-      // 3. Weekly Health (With nested class relations for granular outbreak mapping)
-      const { data: healthData } = await supabase
+      // 3. Weekly Health
+      const { data: healthData, error: healthError } = await supabase
         .from('health_records')
         .select(`
           student_id, 
@@ -107,6 +118,8 @@ export default function DashboardPage() {
         `)
         .gte('created_at', localStartOfWeek);
 
+      if (healthError) throw new Error(`Health Records Database Error: ${healthError.message}`);
+
       let hfmdCount = 0;
       let liceCount = 0;
       let fluCount = 0;
@@ -114,20 +127,17 @@ export default function DashboardPage() {
 
       const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       const weeklyTrend = weekDays.map(day => ({ name: day, HFMD: 0, 'Head Lice': 0, Flu: 0 }));
-      
-      // Temporary dictionary mapping: "classId_diseaseType" -> Outbreak tracking detail
       const outbreakTracker: Record<string, OutbreakItem> = {};
 
       if (healthData) {
         healthData.forEach((record: any) => {
           uniqueChecks.add(`${record.student_id}_${record.type}`);
-          const resultStr = record.result.toLowerCase();
+          const resultStr = record.result ? record.result.toLowerCase() : '';
           
           if (resultStr.includes('high risk') || resultStr.includes('monitor') || resultStr.includes('anomaly')) {
             const recordDate = new Date(record.created_at);
             const dayIndex = recordDate.getDay();
 
-            // Resolve friendly disease names for UI reporting consistency
             let visualDiseaseName = record.type;
             if (record.type === 'SKIN') {
               hfmdCount++;
@@ -143,7 +153,6 @@ export default function DashboardPage() {
               visualDiseaseName = 'Flu';
             }
 
-            // --- ADMIN RE-ENGINEERED OUTBREAK LOGIC MAP ---
             const classId = record.student?.class_id;
             const className = record.student?.class?.name || 'Unassigned Class';
 
@@ -171,15 +180,16 @@ export default function DashboardPage() {
         { disease: 'Flu', count: fluCount },
       ]);
 
-      // Filter tracker array outputs down exclusively to rooms hitting or exceeding the 3-case margin
       const localizedOutbreaks = Object.values(outbreakTracker).filter(item => item.count >= 3);
       setActiveOutbreaks(localizedOutbreaks);
 
       // 4. Monthly Health
-      const { data: monthlyHealthData } = await supabase
+      const { data: monthlyHealthData, error: monthlyHealthError } = await supabase
         .from('health_records')
         .select('created_at, result')
         .gte('created_at', firstDayOfMonth);
+
+      if (monthlyHealthError) throw new Error(`Historical Monthly Database Error: ${monthlyHealthError.message}`);
 
       const monthWeeks = [
         { name: 'Week 1', Cases: 0 },
@@ -191,7 +201,7 @@ export default function DashboardPage() {
 
       if (monthlyHealthData) {
         monthlyHealthData.forEach(record => {
-          const resultStr = record.result.toLowerCase();
+          const resultStr = record.result ? record.result.toLowerCase() : '';
           if (resultStr.includes('high risk') || resultStr.includes('monitor') || resultStr.includes('anomaly')) {
             const dayOfMonth = new Date(record.created_at).getDate();
             const weekIndex = Math.floor((dayOfMonth - 1) / 7);
@@ -202,10 +212,12 @@ export default function DashboardPage() {
       setMonthlyData(monthWeeks[4].Cases === 0 ? monthWeeks.slice(0, 4) : monthWeeks);
 
       // 5. Yearly Attendance
-      const { data: yearlyAttData } = await supabase
+      const { data: yearlyAttData, error: yearlyAttError } = await supabase
         .from('attendance')
         .select('date, status')
         .gte('date', firstDayOfYear);
+
+      if (yearlyAttError) throw new Error(`Historical Yearly Database Error: ${yearlyAttError.message}`);
 
       const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       const yearlyStats = monthNames.map(month => ({ month, total: 0, present: 0, Rate: 0 }));
@@ -227,8 +239,10 @@ export default function DashboardPage() {
 
       setYearlyData(formattedYearlyData);
 
-    } catch (error) {
+    } catch (error: any) {
       console.error("Dashboard error:", error);
+      // Fallback system captures structural exception logging data cleanly
+      setErrorFeedback(error.message || "Something went wrong fetching data from the database.");
     } finally {
       setLoading(false);
     }
@@ -239,17 +253,14 @@ export default function DashboardPage() {
   const totalLiceCases = weeklyCases.find(c => c.disease === 'Head Lice')?.count || 0;
   const totalFluCases = weeklyCases.find(c => c.disease === 'Flu')?.count || 0;
 
-  // Calculate percentage-based macro attack rates
   const hfmdAttackRate = totalStudents > 0 ? (totalHfmdCases / totalStudents) * 100 : 0;
   const liceAttackRate = totalStudents > 0 ? (totalLiceCases / totalStudents) * 100 : 0;
   const fluAttackRate = totalStudents > 0 ? (totalFluCases / totalStudents) * 100 : 0;
 
-  // Count active disease clusters across distinct classrooms
   const hfmdClusters = activeOutbreaks.filter(o => o.disease === 'HFMD').length;
   const liceClusters = activeOutbreaks.filter(o => o.disease === 'Head Lice').length;
   const fluClusters = activeOutbreaks.filter(o => o.disease === 'Flu').length;
 
-  // Evaluation Rules for School-Wide Status (>= 2 rooms affected OR >= 10% total population infected)
   const isSchoolWideHFMD = hfmdClusters >= 2 || hfmdAttackRate >= 10;
   const isSchoolWideLice = liceClusters >= 2 || liceAttackRate >= 10;
   const isSchoolWideFlu = fluClusters >= 2 || fluAttackRate >= 10;
@@ -263,12 +274,11 @@ export default function DashboardPage() {
     <div className="w-full h-full flex flex-col overflow-hidden">
       
       {/* HEADER CONTROLS */}
-      <div className="flex justify-between items-center mb-5 shrink-0">
+      <div className="flex justify-between items-center mb-4 shrink-0">
         <div>
           <h2 className="text-2xl font-extrabold tracking-tight text-primary">Kindergarten Overview</h2>
         </div>
         
-        {/* VIEW SEGMENTED SLIDER CONTROLLER */}
         <div className="flex items-center gap-3">
           <div className="bg-primary/5 p-1 rounded-xl border border-primary/10 flex gap-1">
             <button 
@@ -293,6 +303,24 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* DYNAMIC ERROR FEEDBACK ALERT BANNER LINK */}
+      {errorFeedback && (
+        <div className="mb-4 p-3 rounded-xl bg-red-50 border border-secondary/20 flex items-center justify-between shadow-sm shrink-0 animate-in fade-in duration-200">
+          <div className="flex items-center gap-3">
+            <span className="text-base">⚠️</span>
+            <p className="text-xs font-bold text-secondary">
+              {errorFeedback}
+            </p>
+          </div>
+          <button 
+            onClick={fetchDashboardData}
+            className="text-[10px] font-black uppercase tracking-wider bg-white px-3 py-1.5 rounded-lg border border-secondary/10 hover:bg-red-50 text-secondary shadow-sm transition-all"
+          >
+            Retry Connection
+          </button>
+        </div>
+      )}
         
       {/* CARD RUNTIME SEGMENTS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5 shrink-0">
@@ -312,7 +340,6 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        {/* TIERED OUTBREAK STATUS DYNAMIC CARD */}
         <div className={`p-4 rounded-xl shadow-sm border flex flex-col justify-center transition-colors ${
           isSchoolWideOutbreakActive ? 'bg-red-50 border-red-200' :
           isLocalizedClusterActive ? 'bg-amber-50 border-amber-200' : 'bg-white border-primary/5'
@@ -384,7 +411,6 @@ export default function DashboardPage() {
           </div>
           
           <div className="space-y-3 flex-1 overflow-y-auto pr-1 custom-scrollbar min-h-0">
-            {/* 1. Macro School-Wide Threshold Warnings (Appears pinning to top if triggered) */}
             {!loading && isSchoolWideOutbreakActive && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 space-y-1.5 shadow-sm shrink-0">
                 <p className="text-xs font-black tracking-tight flex items-center gap-1.5">
@@ -396,7 +422,6 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* 2. Room-by-room segmented tracking clusters */}
             {!loading && activeOutbreaks.length > 0 ? (
               activeOutbreaks.map((outbreak, index) => (
                 <div key={index} className="flex items-center justify-between p-2.5 rounded-xl border border-secondary/10 bg-secondary/5 transition-all">
