@@ -9,6 +9,11 @@ interface WeeklyProps {
 }
 
 export default function WeeklyCharts({ loading, todayAttendanceData, weeklyTrendData, COLORS, DISEASE_COLORS }: WeeklyProps) {
+  
+  // FIX: Aggregate mathematical counts to check if real data clusters exist
+  const totalWeeklySymptomFlags = weeklyTrendData.reduce((acc, curr) => acc + (curr.HFMD || 0) + (curr['Head Lice'] || 0) + (curr.Flu || 0), 0);
+  const totalAttendanceLogged = todayAttendanceData.reduce((acc, curr) => acc + (curr.value || 0), 0);
+
   return (
     <>
       {/* Today Chart (Pie) */}
@@ -17,8 +22,10 @@ export default function WeeklyCharts({ loading, todayAttendanceData, weeklyTrend
           <h3 className="text-sm font-bold text-primary">Daily Attendance Share</h3>
           <p className="text-xs text-primary/50 font-medium">Proportion of active students recorded</p>
         </div>
-        <div className="flex-1 min-h-0 w-full">
-          {!loading && todayAttendanceData.length > 0 ? (
+        <div className="flex-1 min-h-0 w-full flex items-center justify-center">
+          {loading ? (
+            <div className="text-xs text-primary/40 font-bold animate-pulse">Loading Analytics...</div>
+          ) : totalAttendanceLogged > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie data={todayAttendanceData} cx="50%" cy="45%" innerRadius="55%" outerRadius="75%" paddingAngle={4} dataKey="value">
@@ -31,7 +38,12 @@ export default function WeeklyCharts({ loading, todayAttendanceData, weeklyTrend
               </PieChart>
             </ResponsiveContainer>
           ) : (
-            <div className="flex items-center justify-center h-full text-xs text-primary/40 font-bold">No Records Found</div>
+            // FIXED: Structural fallback container alerts administrators safely
+            <div className="text-center p-4 flex flex-col items-center">
+              <span className="text-xl mb-1">📅</span>
+              <p className="text-xs font-bold text-primary/60">No Attendance Logged</p>
+              <p className="text-[10px] text-primary/40 font-medium mt-0.5">Teachers have not submitted checklists for today yet.</p>
+            </div>
           )}
         </div>
       </div>
@@ -42,8 +54,10 @@ export default function WeeklyCharts({ loading, todayAttendanceData, weeklyTrend
           <h3 className="text-sm font-bold text-primary">Weekly Contagion Flags</h3>
           <p className="text-xs text-primary/50 font-medium">Daily symptomatic tracking distribution</p>
         </div>
-        <div className="flex-1 min-h-0 w-full">
-           {!loading ? (
+        <div className="flex-1 min-h-0 w-full flex items-center justify-center">
+           {loading ? (
+            <div className="text-xs text-primary/40 font-bold animate-pulse">Loading Trends...</div>
+           ) : totalWeeklySymptomFlags > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyTrendData} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
@@ -57,7 +71,12 @@ export default function WeeklyCharts({ loading, todayAttendanceData, weeklyTrend
               </BarChart>
             </ResponsiveContainer>
            ) : (
-            <div className="flex items-center justify-center h-full text-xs text-primary/40 font-bold">Loading...</div>
+            // FIXED: Explicit data fallback layout notice added cleanly
+            <div className="text-center p-4 flex flex-col items-center">
+              <img src="/logo.png" alt="" className="w-10 h-10 object-contain mb-2 opacity-30" />
+              <p className="text-xs font-bold text-primary/50">Insufficient Data</p>
+              <p className="text-[10px] text-primary/40 font-medium mt-0.5 max-w-[200px]">No symptom flags have been discovered this week to generate trend analytics lines.</p>
+            </div>
            )}
         </div>
       </div>

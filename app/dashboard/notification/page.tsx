@@ -4,6 +4,20 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../../utils/supabase';
 import { useNotifications } from '../context/NotificationContext';
 
+function LoadingSpinner({ message = "Loading dashboard assets..." }: { message?: string }) {
+  return (
+    <div className="flex-1 w-full h-full flex flex-col items-center justify-center p-8 bg-white/50 backdrop-blur-sm rounded-xl">
+      <div className="relative flex items-center justify-center">
+        {/* Outer rotating accent layout wheel */}
+        <div className="w-12 h-12 rounded-full border-4 border-primary/10 border-t-secondary animate-spin" />
+        {/* Inner static branding icon frame */}
+        <img src="/logo.png" alt="" className="w-6 h-6 object-contain absolute animate-pulse" />
+      </div>
+      <p className="mt-4 text-xs font-bold text-primary/60 tracking-wide uppercase animate-pulse">{message}</p>
+    </div>
+  );
+}
+
 interface WebNotification {
   id: string;
   title: string;
@@ -12,6 +26,7 @@ interface WebNotification {
   type: 'OUTBREAK' | 'INDIVIDUAL' | 'SYSTEM' | 'NEW_CLASS';
   is_admin_read: boolean; // FIXED: Swapped from is_read to enforce structural isolation rules cleanly
   created_at: string;
+  teacher_id?: string;
   metadata?: {
     student_id?: string;
     class_name?: string;
@@ -26,10 +41,12 @@ export default function AdminNotificationPage() {
 
   const fetchAdminNotifications = async () => {
     try {
+      setLoading(true);
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) return;
 
-      const { data, error } = await supabase
+      // 1. Grab matching notifications
+      const { data: rawNotifications, error } = await supabase
         .from('notifications')
         .select('*')
         .eq('kindergarten_id', session.user.id)
@@ -37,11 +54,47 @@ export default function AdminNotificationPage() {
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      setNotifications(data || []);
-    } catch (err: any) { // FIXED: Cast as 'any' so TypeScript allows reading '.message'
+
+      if (!rawNotifications || rawNotifications.length === 0) {
+        setNotifications([]);
+        return;
+      }
+
+      // 2. Query dynamic user authentication profiles via API endpoint to resolve names safely
+      const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+      const teacherResponse = await fetch(`${baseUrl}/api/teachers?adminId=${session.user.id}`);
+      const teacherData = await teacherResponse.json();
+      const teacherMap = new Map<string, string>();
+
+      if (teacherData.teachers) {
+        teacherData.teachers.forEach((t: any) => {
+          teacherMap.set(t.id, t.name || 'Unknown Teacher');
+        });
+      }
+
+      // 3. Process structural strings: Replace vague statements with teacher-specific contexts
+      const formattedNotifications = rawNotifications.map((notification: any) => {
+        let cleanTitle = notification.title;
+        let cleanMessage = notification.message;
+
+        const matchingTeacherName = teacherMap.get(notification.teacher_id) || "A registered teacher";
+
+        if (cleanTitle.includes("Pending Weekly Health Checks")) {
+          cleanTitle = `⚠️ Missing Submission: ${matchingTeacherName}`;
+          cleanMessage = `${matchingTeacherName} did not finish their classroom diagnostic checks before the Friday layout deadline.`;
+        }
+
+        return {
+          ...notification,
+          title: cleanTitle,
+          message: cleanMessage,
+        };
+      });
+
+      setNotifications(formattedNotifications);
+    } catch (err: any) { 
       console.error('Failed to load system notifications:', err.message || err);
     } finally {
-      // FIXED: Removed the bad 'setLoading = useState(false);' reassignment typo
       setLoading(false); 
     }
   };
@@ -61,7 +114,6 @@ export default function AdminNotificationPage() {
 
       if (error) throw error;
 
-      // FIXED: Mutate is_admin_read state property instead of breaking on the old variable assignment
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, is_admin_read: true } : n))
       );
@@ -76,7 +128,6 @@ export default function AdminNotificationPage() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) return;
 
-      // FIXED: Swapped query target constraint from teacher_id to matching kindergarten_id
       const { error } = await supabase
         .from('notifications')
         .update({ is_admin_read: true })
@@ -132,7 +183,9 @@ export default function AdminNotificationPage() {
       <div className="flex-1 bg-white rounded-xl shadow-sm border border-primary/10 overflow-hidden flex flex-col min-h-0">
         <div className="flex-1 overflow-y-auto p-5 space-y-3 custom-scrollbar">
           {loading ? (
-            <div className="flex items-center justify-center h-full text-xs text-primary/40 font-bold">Loading Alerts...</div>
+          
+            //<div className="flex items-center justify-center h-full text-xs text-primary/40 font-bold">Loading Alerts...</div>
+            <LoadingSpinner />
           ) : notifications.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center max-w-sm mx-auto">
               <img 

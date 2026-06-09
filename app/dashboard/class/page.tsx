@@ -4,6 +4,20 @@ import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../utils/supabase';
 import { useRouter } from 'next/navigation';
 
+function LoadingSpinner({ message = "Loading dashboard assets..." }: { message?: string }) {
+  return (
+    <div className="flex-1 w-full h-full flex flex-col items-center justify-center p-8 bg-white/50 backdrop-blur-sm rounded-xl">
+      <div className="relative flex items-center justify-center">
+        {/* Outer rotating accent layout wheel */}
+        <div className="w-12 h-12 rounded-full border-4 border-primary/10 border-t-secondary animate-spin" />
+        {/* Inner static branding icon frame */}
+        <img src="/logo.png" alt="" className="w-6 h-6 object-contain absolute animate-pulse" />
+      </div>
+      <p className="mt-4 text-xs font-bold text-primary/60 tracking-wide uppercase animate-pulse">{message}</p>
+    </div>
+  );
+}
+
 type ClassItem = {
   id: string;
   name: string;
@@ -557,7 +571,11 @@ export default function ClassManagementPage() {
             <tbody>
               {loadingData ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-primary/60 font-medium">Loading classes...</td>
+                  <td colSpan={6} className="p-12">
+                    <div className="h-40 w-full flex items-center justify-center">
+                      <LoadingSpinner message="Loading Classes..." />
+                    </div>
+                  </td>
                 </tr>
               ) : classes.length === 0 ? (
                 <tr>

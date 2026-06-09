@@ -40,12 +40,23 @@ export async function POST(request: Request) {
     const health_issue = formData.get('health_issue') as string;
     const file = formData.get('file') as File | null;
 
-    // THE FIX: Updated validation to look for the new variable names
     if (!classId || !full_name || !parent1_name || !parent1_phone) {
       throw new Error("Missing required fields.");
     }
 
     const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    
+    const { data: existingStudent, error: lookupError } = await supabaseAdmin
+      .from('student')
+      .select('full_name')
+      .eq('mykid_number', mykid_number.trim())
+      .maybeSingle();
+
+    if (lookupError) throw lookupError;
+    if (existingStudent) {
+      return NextResponse.json({ error: `Identification match error: A student with this MyKid number is already registered under the profile of ${existingStudent.full_name}.` }, { status: 400 });
+    }
+    
     let avatarUrl = '';
 
     // Image Upload Logic (Kept exactly from your snippet)

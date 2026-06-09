@@ -34,6 +34,19 @@ export async function POST(request: Request) {
     if (!adminId || !name) throw new Error("Missing required fields.");
 
     const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    
+    const { data: existingClass, error: lookupError } = await supabaseAdmin
+      .from('class')
+      .select('id')
+      .eq('kindergarten_id', adminId)
+      .ilike('name', name.trim()) // Case-insensitive matching
+      .maybeSingle();
+
+    if (lookupError) throw lookupError;
+    if (existingClass) {
+      return NextResponse.json({ error: `A class named "${name}" already exists in your kindergarten.` }, { status: 400 });
+    }
+    
     let avatarUrl = '';
 
     if (file) {
